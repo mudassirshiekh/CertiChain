@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+package-lock.json
+packages/contracts/artifacts
+packages/contracts/cache
+packages/contracts/types
+packages/shared/src/contract/*.generated.ts
+apps/api/prisma/migrations
+apps/api/src/generated
+playwright-report
+test-results
+apps/web/e2e/.auth
+apps/web/e2e/.logs

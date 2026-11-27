@@ -1,0 +1,219 @@
+import {
+  changePasswordSchema,
+  institutionNameSchema,
+  emailSchema,
+  websiteSchema,
+  PASSWORD_MIN_LENGTH,
+} from '@certichain/shared';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+import { HashValue } from '@/components/controls';
+import { Field, FormError } from '@/components/form';
+import { applyApiErrors } from '@/lib/formErrors';
+import { DetailItem, PageHeader, Panel } from '@/components/page';
+import { InstitutionStatusBadge } from '@/components/status';
+import { ROLE_LABELS } from '@/lib/labels';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useAuth } from '@/features/auth/auth';
+import { errorMessage, isApiError } from '@/lib/api';
+import { formatDate } from '@/lib/format';
+import type { Institution } from '@/lib/types';
+import { useChangePassword, useUpdateInstitution } from './api';
+
+const institutionForm = z.object({
+  name: institutionNameSchema,
+  contactEmail: emailSchema,
+  website: websiteSchema,
+});
+type InstitutionInput = z.input<typeof institutionForm>;
+type InstitutionOutput = z.output<typeof institutionForm>;
+
+function InstitutionPanel({
+  institution,
+  editable,
+}: {
+  institution: Institution;
+  editable: boolean;
+}) {
+  const update = useUpdateInstitution();
+  const defaults: InstitutionInput = {
+    name: institution.name,
+    contactEmail: institution.contactEmail,
+    website: institution.website ?? '',
+  };
+  const form = useForm<InstitutionInput, unknown, InstitutionOutput>({
+    resolver: zodResolver(institutionForm),
+    values: defaults,
+  });
+  const { errors, isDirty } = form.formState;
+
+  return (
+    <Panel
+      title="Institution"
+      description={
+        editable
+          ? 'Your institution name appears on every certificate issued from now on.'
+          : 'Only admins can change these details.'
+      }
+    >
+      <form
+        noValidate
+        className="grid gap-4"
+        onSubmit={form.handleSubmit((v) =>
+          update.mutate(
+            { name: v.name, contactEmail: v.contactEmail, website: v.website ?? null },
+            {
+              onSuccess: () => toast.success('Institution details saved'),
+              onError: (err) => applyApiErrors(err, form.setError),
+            },
+          ),
+        )}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name" error={errors.name?.message}>
+            <Input disabled={!editable} {...form.register('name')} />
+          </Field>
+          <Field label="Contact email" error={errors.contactEmail?.message}>
+            <Input type="email" disabled={!editable} {...form.register('contactEmail')} />
+          </Field>
+          <Field label="Website" optional error={errors.website?.message}>
+            <Input
+              type="url"
+              placeholder="https://"
+              disabled={!editable}
+              {...form.register('website')}
+            />
+          </Field>
+        </div>
+        <dl className="grid gap-5 border-t pt-4 sm:grid-cols-3">
+          <DetailItem label="Status">
+            <InstitutionStatusBadge status={institution.status} />
+          </DetailItem>
+          <DetailItem label="Approved">{formatDate(institution.approvedAt)}</DetailItem>
+          <DetailItem label="On-chain issuer ID">
+            <HashValue value={institution.onchainIssuerId} label="issuer ID" />
+          </DetailItem>
+        </dl>
+        {editable && (
+          <>
+            <FormError
+              message={
+                update.isError && !(isApiError(update.error) && update.error.fieldIssues.length)
+                  ? errorMessage(update.error)
+                  : null
+              }
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={!isDirty || update.isPending}
+                onClick={() => form.reset(defaults)}
+              >
+                Discard
+              </Button>
+              <Button type="submit" disabled={!isDirty || update.isPending}>
+                {update.isPending ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </>
+        )}
+      </form>
+    </Panel>
+  );
+}
+
+type PasswordInput = z.input<typeof changePasswordSchema> & { confirm: string };
+
+function PasswordPanel() {
+  const change = useChangePassword();
+  const schema = changePasswordSchema
+    .and(z.object({ confirm: z.string() }))
+    .refine((v) => v.confirm === v.newPassword, {
+      path: ['confirm'],
+      message: 'Passwords do not match',
+    });
+  const form = useForm<PasswordInput>({
+    resolver: zodResolver(schema),
+    defaultValues: { currentPassword: '', newPassword: '', confirm: '' },
+  });
+  const { errors } = form.formState;
+
+  return (
+    <Panel
+      title="Password"
+      description="Changing your password signs you out on all other devices."
+    >
+      <form
+        noValidate
+        className="grid gap-4 sm:max-w-md"
+        onSubmit={form.handleSubmit(({ currentPassword, newPassword }) =>
+          change.mutate(
+            { currentPassword, newPassword },
+            {
+              onSuccess: () => {
+                toast.success('Password changed');
+                form.reset();
+              },
+              onError: (err) => applyApiErrors(err, form.setError),
+            },
+          ),
+        )}
+      >
+        <Field label="Current password" error={errors.currentPassword?.message}>
+          <Input
+            type="password"
+            autoComplete="current-password"
+            {...form.register('currentPassword')}
+          />
+        </Field>
+        <Field
+          label="New password"
+          error={errors.newPassword?.message}
+          hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
+        >
+          <Input type="password" autoComplete="new-password" {...form.register('newPassword')} />
+        </Field>
+        <Field label="Confirm new password" error={errors.confirm?.message}>
+          <Input type="password" autoComplete="new-password" {...form.register('confirm')} />
+        </Field>
+        <FormError
+          message={
+            change.isError && !(isApiError(change.error) && change.error.fieldIssues.length)
+              ? errorMessage(change.error)
+              : null
+          }
+        />
+        <div>
+          <Button type="submit" disabled={change.isPending}>
+            {change.isPending ? 'Changing…' : 'Change password'}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+export function SettingsPage() {
+  const { user, institution, isAdmin } = useAuth();
+  if (!user) return null;
+  return (
+    <>
+      <PageHeader title="Settings" />
+      <div className="grid gap-6">
+        <Panel title="Your account">
+          <dl className="grid gap-5 sm:grid-cols-3">
+            <DetailItem label="Name">{user.name}</DetailItem>
+            <DetailItem label="Email">{user.email}</DetailItem>
+            <DetailItem label="Role">{ROLE_LABELS[user.role]}</DetailItem>
+          </dl>
+        </Panel>
+        {institution && <InstitutionPanel institution={institution} editable={isAdmin} />}
+        <PasswordPanel />
+      </div>
+    </>
+  );
+}

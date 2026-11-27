@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import {
+  AUDIT_ACTIONS,
+  INSTITUTION_ROLES,
+  INSTITUTION_STATUSES,
+  USER_STATUSES,
+} from '../constants';
+import { institutionNameSchema } from './auth';
+import { emailSchema, paginationSchema, searchSchema, uuidSchema, websiteSchema } from './common';
+
+// ── Institution (self-service) ──
+export const updateInstitutionSchema = z
+  .object({
+    name: institutionNameSchema.optional(),
+    contactEmail: emailSchema.optional(),
+    website: z.union([websiteSchema, z.null()]).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Provide at least one field');
+export type UpdateInstitutionInput = z.infer<typeof updateInstitutionSchema>;
+
+// ── Platform admin ──
+export const institutionListQuerySchema = paginationSchema.extend({
+  status: z.enum(INSTITUTION_STATUSES).optional(),
+  search: searchSchema,
+});
+
+export const updateInstitutionStatusSchema = z
+  .object({
+    status: z.enum(['APPROVED', 'SUSPENDED', 'REJECTED']),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .refine((v) => v.status === 'APPROVED' || (v.reason && v.reason.length >= 3), {
+    path: ['reason'],
+    message: 'A reason is required when suspending or rejecting',
+  });
+export type UpdateInstitutionStatusInput = z.infer<typeof updateInstitutionStatusSchema>;
+
+// ── Users & invitations ──
+export const userListQuerySchema = paginationSchema.extend({
+  role: z.enum(INSTITUTION_ROLES).optional(),
+  status: z.enum(USER_STATUSES).optional(),
+  search: searchSchema,
+});
+
+export const updateUserSchema = z
+  .object({
+    role: z.enum(INSTITUTION_ROLES).optional(),
+    status: z.enum(USER_STATUSES).optional(),
+  })
+  .refine((v) => v.role !== undefined || v.status !== undefined, 'Provide role or status');
+export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
+export const createInvitationSchema = z.object({
+  email: emailSchema,
+  role: z.enum(INSTITUTION_ROLES),
+});
+export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
+
+export const invitationListQuerySchema = paginationSchema.extend({
+  status: z.enum(['PENDING', 'ACCEPTED', 'REVOKED', 'EXPIRED']).optional(),
+});
+
+// ── Audit log ──
+export const auditLogQuerySchema = paginationSchema
+  .extend({
+    action: z.enum(AUDIT_ACTIONS).optional(),
+    actorUserId: uuidSchema.optional(),
+    institutionId: uuidSchema.optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, {
+    path: ['to'],
+    message: '"to" must be after "from"',
+  });
+
+export const idParamSchema = z.object({ id: uuidSchema });

@@ -1,0 +1,379 @@
+// CertiChain database schema.
+// Conventions: UUID primary keys, snake_case tables/columns, every institution-owned
+// table carries institution_id for tenant isolation. Personal data lives ONLY here,
+// never on-chain.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum Role {
+  PLATFORM_ADMIN
+  INSTITUTION_ADMIN
+  ISSUER
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum InstitutionStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+  REJECTED
+}
+
+enum TemplateLayout {
+  CLASSIC
+  MODERN
+  MINIMAL
+}
+
+enum CertificateStatus {
+  PENDING
+  ISSUED
+  FAILED
+  REVOKED
+}
+
+enum BatchStatus {
+  VALIDATED
+  PROCESSING
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+enum BlockchainJobType {
+  ISSUE
+  ISSUE_BATCH
+  REVOKE
+}
+
+enum BlockchainJobStatus {
+  QUEUED
+  SUBMITTED
+  CONFIRMED
+  FAILED
+}
+
+enum VerificationMethod {
+  ID
+  QR
+  UPLOAD
+}
+
+enum VerificationResult {
+  VALID
+  EXPIRED
+  REVOKED
+  TAMPERED
+  NOT_FOUND
+  PENDING
+}
+
+// ───────────────────────────── Identity ──────────────────────────────
+
+model Institution {
+  id              String            @id @db.Uuid
+  name            String            @db.VarChar(200)
+  slug            String            @unique @db.VarChar(80)
+  contactEmail    String            @map("contact_email") @db.VarChar(254)
+  website         String?           @db.VarChar(300)
+  logo            Bytes?
+  logoMimeType    String?           @map("logo_mime_type") @db.VarChar(50)
+  status          InstitutionStatus @default(PENDING)
+  statusReason    String?           @map("status_reason") @db.VarChar(500)
+  /// keccak256(utf8(id)) — the only institution identifier written on-chain
+  onchainIssuerId String            @unique @map("onchain_issuer_id") @db.Char(66)
+  approvedAt      DateTime?         @map("approved_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  users        User[]
+  invitations  Invitation[]
+  recipients   Recipient[]
+  templates    Template[]
+  certificates Certificate[]
+  batches      IssuanceBatch[]
+  auditLogs    AuditLog[]
+
+  @@index([status])
+  @@map("institutions")
+}
+
+model User {
+  id                  String     @id @default(uuid()) @db.Uuid
+  /// NULL only for PLATFORM_ADMIN (enforced by a CHECK constraint)
+  institutionId       String?    @map("institution_id") @db.Uuid
+  name                String     @db.VarChar(120)
+  /// Always stored lower-case
+  email               String     @unique @db.VarChar(254)
+  passwordHash        String     @map("password_hash") @db.VarChar(255)
+  role                Role
+  status              UserStatus @default(ACTIVE)
+  failedLoginAttempts Int        @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime?  @map("locked_until")
+  lastLoginAt         DateTime?  @map("last_login_at")
+  passwordChangedAt   DateTime?  @map("password_changed_at")
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+
+  institution         Institution?    @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  sessions            Session[]
+  sentInvitations     Invitation[]    @relation("InvitedBy")
+  issuedCertificates  Certificate[]   @relation("IssuedBy")
+  revokedCertificates Certificate[]   @relation("RevokedBy")
+  batches             IssuanceBatch[]
+  auditLogs           AuditLog[]
+
+  @@index([institutionId, role])
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  /// SHA-256 of the opaque cookie token; the raw token is never stored
+  tokenHash  String   @unique @map("token_hash") @db.Char(64)
+  userId     String   @map("user_id") @db.Uuid
+  expiresAt  DateTime @map("expires_at")
+  lastUsedAt DateTime @default(now()) @map("last_used_at")
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(300)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Invitation {
+  id            String    @id @default(uuid()) @db.Uuid
+  institutionId String    @map("institution_id") @db.Uuid
+  email         String    @db.VarChar(254)
+  /// INSTITUTION_ADMIN or ISSUER (enforced by a CHECK constraint)
+  role          Role
+  tokenHash     String    @unique @map("token_hash") @db.Char(64)
+  invitedById   String    @map("invited_by_id") @db.Uuid
+  expiresAt     DateTime  @map("expires_at")
+  acceptedAt    DateTime? @map("accepted_at")
+  revokedAt     DateTime? @map("revoked_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  invitedBy   User        @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Restrict)
+
+  @@index([institutionId, createdAt])
+  @@index([email])
+  @@map("invitations")
+}
+
+// ──────────────────────────── Certificates ───────────────────────────
+
+model Recipient {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  fullName      String   @map("full_name") @db.VarChar(200)
+  email         String   @db.VarChar(254)
+  /// Optional institution reference such as a student number
+  externalRef   String?  @map("external_ref") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  institution  Institution   @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  certificates Certificate[]
+
+  @@unique([institutionId, email])
+  @@index([institutionId, fullName])
+  @@map("recipients")
+}
+
+model Template {
+  id            String         @id @default(uuid()) @db.Uuid
+  /// NULL = built-in system template available to every institution
+  institutionId String?        @map("institution_id") @db.Uuid
+  name          String         @db.VarChar(120)
+  layout        TemplateLayout
+  /// Colors, signatory names/titles, etc.
+  config        Json           @default("{}")
+  isDefault     Boolean        @default(false) @map("is_default")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  institution  Institution?    @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  certificates Certificate[]
+  batches      IssuanceBatch[]
+
+  @@index([institutionId])
+  @@map("templates")
+}
+
+model Certificate {
+  id                    String            @id @default(uuid()) @db.Uuid
+  /// Public, unguessable identifier, e.g. CC-7K3M-9QX2-WD4P
+  code                  String            @unique @db.VarChar(32)
+  institutionId         String            @map("institution_id") @db.Uuid
+  recipientId           String            @map("recipient_id") @db.Uuid
+  templateId            String            @map("template_id") @db.Uuid
+  batchId               String?           @map("batch_id") @db.Uuid
+  batchRowNumber        Int?              @map("batch_row_number")
+  issuedById            String            @map("issued_by_id") @db.Uuid
+  // Immutable snapshot covered by data_hash
+  recipientName         String            @map("recipient_name") @db.VarChar(200)
+  title                 String            @db.VarChar(200)
+  description           String?           @db.VarChar(1000)
+  grade                 String?           @db.VarChar(50)
+  issueDate             DateTime          @map("issue_date") @db.Date
+  expiryDate            DateTime?         @map("expiry_date") @db.Date
+  // Fingerprints
+  salt                  String            @db.Char(64)
+  dataHash              String?           @map("data_hash") @db.Char(66)
+  fileHash              String?           @unique @map("file_hash") @db.Char(66)
+  status                CertificateStatus @default(PENDING)
+  // Blockchain anchoring
+  chainId               Int?              @map("chain_id")
+  contractAddress       String?           @map("contract_address") @db.Char(42)
+  txHash                String?           @map("tx_hash") @db.Char(66)
+  blockNumber           BigInt?           @map("block_number")
+  anchoredAt            DateTime?         @map("anchored_at")
+  // Revocation
+  revokedAt             DateTime?         @map("revoked_at")
+  revokedById           String?           @map("revoked_by_id") @db.Uuid
+  revocationReason      String?           @map("revocation_reason") @db.VarChar(500)
+  revokeTxHash          String?           @map("revoke_tx_hash") @db.Char(66)
+  revokeConfirmedAt     DateTime?         @map("revoke_confirmed_at")
+  replacesCertificateId String?           @unique @map("replaces_certificate_id") @db.Uuid
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  institution   Institution         @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  recipient     Recipient           @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  template      Template            @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  batch         IssuanceBatch?      @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  issuedBy      User                @relation("IssuedBy", fields: [issuedById], references: [id], onDelete: Restrict)
+  revokedBy     User?               @relation("RevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+  replaces      Certificate?        @relation("Reissue", fields: [replacesCertificateId], references: [id], onDelete: Restrict)
+  replacedBy    Certificate?        @relation("Reissue")
+  file          CertificateFile?
+  verifications VerificationEvent[]
+
+  /// Prevents the same CSV row from creating two certificates on retry
+  @@unique([batchId, batchRowNumber])
+  @@index([institutionId, status])
+  @@index([institutionId, createdAt])
+  @@index([institutionId, expiryDate])
+  @@index([recipientId])
+  @@map("certificates")
+}
+
+model CertificateFile {
+  certificateId String   @id @map("certificate_id") @db.Uuid
+  content       Bytes
+  sizeBytes     Int      @map("size_bytes")
+  mimeType      String   @default("application/pdf") @map("mime_type") @db.VarChar(50)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  certificate Certificate @relation(fields: [certificateId], references: [id], onDelete: Restrict)
+
+  @@map("certificate_files")
+}
+
+model IssuanceBatch {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @map("institution_id") @db.Uuid
+  createdById   String      @map("created_by_id") @db.Uuid
+  fileName      String      @map("file_name") @db.VarChar(255)
+  /// SHA-256 of the uploaded CSV, used to warn about duplicate uploads
+  fileSha256    String      @map("file_sha256") @db.Char(64)
+  templateId    String      @map("template_id") @db.Uuid
+  /// Validated rows awaiting confirmation; cleared once certificates are created
+  rows          Json?
+  invalidCount  Int         @default(0) @map("invalid_count")
+  totalRows     Int         @map("total_rows")
+  successCount  Int         @default(0) @map("success_count")
+  failedCount   Int         @default(0) @map("failed_count")
+  status        BatchStatus @default(VALIDATED)
+  errors        Json?
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  institution  Institution   @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  template     Template      @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  certificates Certificate[]
+
+  @@index([institutionId, createdAt])
+  @@index([institutionId, fileSha256])
+  @@map("issuance_batches")
+}
+
+// ─────────────────────────── Infrastructure ──────────────────────────
+
+/// Postgres-backed job queue processed by the in-process blockchain worker
+model BlockchainJob {
+  id             String              @id @default(uuid()) @db.Uuid
+  type           BlockchainJobType
+  status         BlockchainJobStatus @default(QUEUED)
+  certificateIds String[]            @map("certificate_ids") @db.Uuid
+  attempts       Int                 @default(0)
+  maxAttempts    Int                 @default(5) @map("max_attempts")
+  txHash         String?             @map("tx_hash") @db.Char(66)
+  lastError      String?             @map("last_error") @db.VarChar(2000)
+  runAfter       DateTime            @default(now()) @map("run_after")
+  lockedAt       DateTime?           @map("locked_at")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  @@index([status, runAfter])
+  @@map("blockchain_jobs")
+}
+
+/// Append-only (UPDATE/DELETE blocked by a database trigger)
+model AuditLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String?  @map("institution_id") @db.Uuid
+  actorUserId   String?  @map("actor_user_id") @db.Uuid
+  action        String   @db.VarChar(64)
+  entityType    String?  @map("entity_type") @db.VarChar(40)
+  entityId      String?  @map("entity_id") @db.VarChar(64)
+  metadata      Json?
+  ipAddress     String?  @map("ip_address") @db.VarChar(64)
+  userAgent     String?  @map("user_agent") @db.VarChar(300)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  actor       User?        @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([institutionId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+model VerificationEvent {
+  id            String             @id @default(uuid()) @db.Uuid
+  certificateId String?            @map("certificate_id") @db.Uuid
+  method        VerificationMethod
+  result        VerificationResult
+  /// Salted SHA-256 of the requester IP; raw IPs are not stored
+  ipHash        String?            @map("ip_hash") @db.Char(64)
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  certificate Certificate? @relation(fields: [certificateId], references: [id], onDelete: Restrict)
+
+  @@index([certificateId, createdAt])
+  @@index([createdAt])
+  @@map("verification_events")
+}

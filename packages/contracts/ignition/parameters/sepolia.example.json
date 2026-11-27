@@ -1,0 +1,6 @@
+{
+  "CertiChainRegistryModule": {
+    "admin": "0xYOUR_ADMIN_WALLET_ADDRESS",
+    "issuer": "0xYOUR_ISSUER_HOT_WALLET_ADDRESS"
+  }
+}
