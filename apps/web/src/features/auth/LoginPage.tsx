@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AuthLayout } from '@/layouts/AuthLayout';
 import { errorMessage, isApiError } from '@/lib/api';
+import { failureKind } from '@/lib/availability';
+import { SlowHint } from '@/components/server-status';
 import { safeNext } from '@/lib/labels';
 import { walletLogin } from '@/features/wallet/api';
 import { MetaMaskPanel } from '@/features/wallet/MetaMaskPanel';
@@ -67,7 +69,7 @@ export function LoginPage() {
     >
       <form onSubmit={onSubmit} noValidate className="grid gap-4">
         <FormError message={login.isError ? errorMessage(login.error) : null} />
-        {login.isError && (
+        {login.isError && !failureKind(login.error) && (
           <p className="text-xs text-muted-foreground">
             Use your account email (the work email you registered with), not the institution contact
             email. Accounts created with MetaMask need a password set in Settings first.
@@ -94,6 +96,7 @@ export function LoginPage() {
         <Button type="submit" variant="brand" className="mt-1 h-10" disabled={login.isPending}>
           {login.isPending ? 'Signing in…' : 'Sign in'}
         </Button>
+        <SlowHint active={login.isPending} />
       </form>
       <OrDivider />
       <MetaMaskPanel

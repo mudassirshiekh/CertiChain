@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, errorMessage, isApiError } from '@/lib/api';
 import { ME_KEY } from '@/lib/queryClient';
+import { withDeadline } from '@/lib/availability';
 import type { Me, WalletConfig, WalletList } from '@/lib/types';
 
 export interface WalletProof {
@@ -19,7 +20,8 @@ export const walletKeys = {
 export function useWalletConfig() {
   return useQuery({
     queryKey: walletKeys.config,
-    queryFn: ({ signal }) => api.get<WalletConfig>('/api/auth/wallet/config', undefined, signal),
+    queryFn: ({ signal }) =>
+      withDeadline(signal, (s) => api.get<WalletConfig>('/api/auth/wallet/config', undefined, s)),
     staleTime: Infinity,
   });
 }

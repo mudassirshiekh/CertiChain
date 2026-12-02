@@ -144,10 +144,21 @@ start(
 );
 await waitFor('API', async () => (await fetch(`${E2E.apiUrl}/api/health`)).ok);
 
+// E2E_WEB_BUILD=1 serves the production bundle instead of the dev server (checks the real chunks)
+const vite = `${ROOT}node_modules/vite/bin/vite.js`;
+const built = process.env.E2E_WEB_BUILD === '1' ? ['--outDir', 'e2e/.logs/dist'] : null;
+if (built) {
+  console.log('[e2e] building web');
+  execFileSync(process.execPath, [vite, 'build', ...built, '--emptyOutDir'], {
+    cwd: WEB_DIR,
+    env: webEnv(registry),
+    stdio: 'pipe',
+  });
+}
 console.log('[e2e] starting web');
 start(
   'web',
-  [`${ROOT}node_modules/vite/bin/vite.js`, '--port', String(E2E.webPort), '--strictPort'],
+  [vite, ...(built ? ['preview', ...built] : []), '--port', String(E2E.webPort), '--strictPort'],
   WEB_DIR,
   webEnv(registry),
 );

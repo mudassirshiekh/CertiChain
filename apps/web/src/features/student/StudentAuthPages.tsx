@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { z } from 'zod';
 import { Field, FormError } from '@/components/form';
+import { SlowHint } from '@/components/server-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { homePathFor, useLogin, useSetSession } from '@/features/auth/auth';
@@ -76,6 +77,7 @@ export function StudentLoginPage() {
         <Button type="submit" variant="brand" className="mt-1 h-10" disabled={login.isPending}>
           {login.isPending ? 'Signing in…' : 'Sign in'}
         </Button>
+        <SlowHint active={login.isPending} />
       </form>
       <OrDivider />
       <MetaMaskPanel
@@ -172,6 +174,7 @@ export function StudentRegisterPage() {
             <Button type="submit" className="h-9" disabled={register.isPending}>
               {register.isPending ? 'Creating account…' : 'Create account'}
             </Button>
+            <SlowHint active={register.isPending} />
           </>
         ) : (
           <p className="text-sm text-muted-foreground">

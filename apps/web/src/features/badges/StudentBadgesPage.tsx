@@ -19,7 +19,9 @@ function Card({ b }: { b: StudentBadge }) {
   const consent = useShareConsent();
   const [busy, setBusy] = useState(false);
   const url = badgeUrl(b.verifyId);
-  const [tone, label] = STATE_PILL[b.state];
+  const [stateTone, label] = STATE_PILL[b.state];
+  const verified = b.institution.verified === true && !b.demo;
+  const tone = b.state === 'active' && !verified ? 'amber' : stateTone;
   const problem = linkProblem(url);
 
   return (
@@ -34,6 +36,7 @@ function Card({ b }: { b: StudentBadge }) {
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Pill tone={tone}>{label}</Pill>
             {b.demo && <Pill tone="amber">Demo</Pill>}
+            {!b.demo && !verified && <Pill tone="amber">Issuer not verified</Pill>}
           </div>
         </div>
       </div>
@@ -97,7 +100,7 @@ function Card({ b }: { b: StudentBadge }) {
           <Download /> {busy ? 'Preparing…' : 'Download PNG'}
         </Button>
       </div>
-      {!b.demo && b.state === 'active' ? (
+      {!b.demo && b.institution.verified === true && b.state === 'active' ? (
         <fieldset className="grid grid-cols-1 gap-2 rounded-lg border bg-muted/30 p-3">
           <legend className="px-1 text-xs font-medium">Share on social media</legend>
           <label className="flex items-start gap-2 text-sm">
@@ -132,7 +135,8 @@ function Card({ b }: { b: StudentBadge }) {
       ) : (
         !b.demo && (
           <p className="text-xs text-muted-foreground">
-            Only an active badge can be promoted. The link above still shows its true status.
+            Only an active badge from a verified institution can be promoted. The link above still
+            shows its true status.
           </p>
         )
       )}

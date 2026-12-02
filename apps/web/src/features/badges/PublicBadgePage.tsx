@@ -36,7 +36,9 @@ export function PublicBadgePage() {
     };
   }, [url]);
 
-  const b = q.data;
+  // After a failed check nothing earlier is shown as current
+  const b = q.isError ? undefined : q.data;
+  const verified = b?.institution.verified === true && !b.demo;
   return (
     <div className="min-h-dvh bg-background">
       <SiteHeader />
@@ -74,6 +76,15 @@ export function PublicBadgePage() {
                 </span>
               </div>
             )}
+            {!verified && !b.demo && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-ink/30 bg-amber-soft p-3 text-sm text-amber-ink"
+              >
+                <strong>Issuer not verified.</strong> The institution is not currently confirmed as
+                verified. Do not treat this badge as a genuine credential.
+              </div>
+            )}
             {b.state !== 'active' && (
               <div
                 role="alert"
@@ -89,7 +100,13 @@ export function PublicBadgePage() {
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                    <Pill tone={STATE[b.state][0]}>{STATE[b.state][1]}</Pill>
+                    <Pill tone={b.state === 'active' && !verified ? 'amber' : STATE[b.state][0]}>
+                      {b.state === 'active' && !verified
+                        ? b.demo
+                          ? 'Demo, not genuine'
+                          : 'Issuer not verified'
+                        : STATE[b.state][1]}
+                    </Pill>
                     <span className="text-xs text-muted-foreground">{b.category}</span>
                   </div>
                   <h1 className="mt-2 text-2xl font-semibold tracking-tight">{b.name}</h1>

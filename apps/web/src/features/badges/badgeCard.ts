@@ -99,7 +99,8 @@ export async function renderBadgePng(b: PublicBadge, verifyUrl: string): Promise
   ctx.fillStyle = '#64748b';
   ctx.fillText('Off-chain badge record. Not itself recorded on a blockchain.', 350, 1066);
 
-  if (b.state !== 'active' || b.demo) {
+  const unverified = !b.demo && b.institution.verified !== true;
+  if (b.state !== 'active' || b.demo || unverified) {
     ctx.save();
     ctx.translate(W / 2, 600);
     ctx.rotate(-0.28);
@@ -107,17 +108,29 @@ export async function renderBadgePng(b: PublicBadge, verifyUrl: string): Promise
     ctx.fillStyle = b.state !== 'active' ? 'rgba(185,28,28,0.8)' : 'rgba(180,83,9,0.8)';
     font(110, 800);
     ctx.fillText(
-      b.state === 'revoked' ? 'REVOKED' : b.state === 'expired' ? 'EXPIRED' : 'DEMO',
+      b.state === 'revoked'
+        ? 'REVOKED'
+        : b.state === 'expired'
+          ? 'EXPIRED'
+          : b.demo
+            ? 'DEMO'
+            : 'UNVERIFIED',
       0,
       0,
     );
     ctx.restore();
   }
-  if (b.demo) {
+  if (b.demo || unverified) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#b45309';
     font(24, 700);
-    ctx.fillText('DEMO: test record from an unverified sandbox institution', W / 2, 1150);
+    ctx.fillText(
+      b.demo
+        ? 'DEMO: test record from an unverified sandbox institution'
+        : 'UNVERIFIED: the institution was not confirmed when this image was made',
+      W / 2,
+      1150,
+    );
   }
 
   return new Promise((resolve, reject) =>

@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import type { z } from 'zod';
 import { Field, FormError } from '@/components/form';
 import { applyApiErrors } from '@/lib/formErrors';
+import { SlowHint } from '@/components/server-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AuthLayout } from '@/layouts/AuthLayout';
@@ -141,6 +142,7 @@ export function RegisterPage() {
             {register.isPending ? 'Creating account…' : 'Create account'}
           </Button>
         )}
+        <SlowHint active={register.isPending} />
       </form>
       {method === 'wallet' && (
         <MetaMaskPanel

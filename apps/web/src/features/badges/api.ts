@@ -101,4 +101,7 @@ export const usePublicBadge = (code: string) =>
     queryFn: ({ signal }) =>
       api.get<PublicBadge>(`/api/public/badges/${encodeURIComponent(code)}`, undefined, signal),
     retry: false,
+    // A badge can be revoked at any time: never show an earlier visit's answer
+    staleTime: 0,
+    gcTime: 0,
   });

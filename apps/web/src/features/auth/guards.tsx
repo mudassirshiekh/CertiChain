@@ -1,31 +1,71 @@
 import { ShieldX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
-import { ErrorState, FullPageSpinner } from '@/components/page';
+import { FullPageSpinner } from '@/components/page';
+import { ServerStateIcon } from '@/components/server-status';
 import { Button } from '@/components/ui/button';
+import { accountOf } from '@/lib/sessionSync';
 import type { Role } from '@/lib/types';
 import { homePathFor, useAuth } from './auth';
+import { SessionNotice } from './SessionNotice';
+import { useRetryServer, useSessionStatus } from './session-status';
 
-/** Routes that need a session. Unauthenticated users go to /login and come back afterwards. */
+/** Shown instead of a protected page when the server could not say who this is. */
+function SessionUnavailable() {
+  const state = useSessionStatus();
+  const retry = useRetryServer();
+  if (!state) return <FullPageSpinner />;
+  return (
+    <div
+      role="alert"
+      className="flex min-h-dvh flex-col items-center justify-center px-6 text-center"
+    >
+      <ServerStateIcon state={state} className="mb-4 size-8 text-muted-foreground" />
+      <h1 className="text-base font-semibold">{state.title}</h1>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{state.message}</p>
+      <div className="mt-6 flex gap-2">
+        <Button onClick={() => void retry()}>Try again</Button>
+        <Button asChild variant="outline">
+          <Link to="/verify">Verify a certificate</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Routes that need a session. Nothing protected renders until the server has confirmed who this is;
+ * unauthenticated users go to /login and come back afterwards.
+ */
 export function RequireAuth() {
-  const { me, isLoading, isError, error, refetch } = useAuth();
+  const { data, me, isError, failureCount } = useAuth();
   const location = useLocation();
-  if (isLoading) return <FullPageSpinner />;
-  if (isError)
+  // Protected pages stay open only while the session can be confirmed. One failed re-check is
+  // tolerated; after that the cached pages close, because the session may have ended meanwhile.
+  if ((isError && data === undefined) || (me && (isError || failureCount >= 2))) {
+    return <SessionUnavailable />;
+  }
+  if (data === undefined)
     return (
-      <ErrorState error={error} onRetry={() => refetch()} className="min-h-dvh justify-center" />
+      <>
+        <FullPageSpinner />
+        <SessionNotice />
+      </>
     );
   if (!me) {
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?next=${next}`} replace />;
   }
-  return <Outlet />;
+  // A different account never inherits the previous one's page state
+  return <Outlet key={accountOf(me)} />;
 }
 
-/** Sign-in / sign-up pages: signed-in users are sent to their home page. */
+/**
+ * Sign-in / sign-up pages render at once; signed-in users are sent to their home page as soon as the
+ * server says so.
+ */
 export function GuestOnly() {
-  const { me, isLoading } = useAuth();
-  if (isLoading) return <FullPageSpinner />;
+  const { me } = useAuth();
   if (me) return <Navigate to={homePathFor(me)} replace />;
   return <Outlet />;
 }

@@ -144,6 +144,7 @@ export function StudentCertificatePage() {
           expiryDate: c.expiryDate,
           state: c.state,
           demo: c.institution.demo,
+          institutionVerified: c.institution.verified === true,
           verifyUrl: c.verifyUrl,
           recipientName: c.recipientName,
           grade: c.grade,

@@ -49,6 +49,8 @@ export interface Institution {
   onchainIssuerId: string;
   /** Sandbox institution created in Demo Mode: unverified test data */
   isDemo: boolean;
+  /** The registry suspension mirrored by CertiChain */
+  onchainSuspended: boolean;
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;

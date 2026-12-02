@@ -56,6 +56,9 @@ function useProfile(slug: string) {
       ),
     retry: false,
     refetchOnWindowFocus: false,
+    // Standing can change at any time: never show an earlier visit's answer
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

@@ -97,8 +97,9 @@ describe('role-aware UI', () => {
     mockMe(meFixture({ role: 'PLATFORM_ADMIN', institutionId: null }, null));
     server.use(http.get(API('/api/admin/institutions'), () => HttpResponse.json(emptyList)));
     const { router } = renderApp('/');
+    // the landing page shows first; wait for the redirect before reading the page
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/institutions'));
     expect(await screen.findByRole('heading', { name: 'Institutions' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/admin/institutions');
   });
 
   it('pending institutions see an approval banner and cannot start issuing', async () => {

@@ -1,10 +1,9 @@
 import { screen } from '@testing-library/react';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { http, HttpResponse } from 'msw';
 import { mockRegistry } from '@/test/chain-mock';
-import { API, server } from '@/test/server';
 import { renderApp } from '@/test/render';
+import { mockVerifyApi, mockVerifyApiFailure, noPublicRecord } from '@/test/verify-api';
 import { VerifyPage } from './VerifyPage';
 
 const CODE = 'CC-ABCD-EFGH-JKMN-PQRS';
@@ -17,6 +16,7 @@ const renderVerify = (path: string) =>
 describe('public verification', () => {
   it('confirms a registered, active certificate from the QR link', async () => {
     mockRegistry([{ code: CODE, fileHash: pdfHash, issuedAt: 1_780_000_000 }]);
+    mockVerifyApi(CODE, pdfHash);
     renderVerify(`/verify/${CODE.toLowerCase()}`);
     expect(await screen.findByText('Registered and not revoked')).toBeInTheDocument();
     expect(screen.getByDisplayValue(CODE)).toBeInTheDocument();
@@ -26,11 +26,13 @@ describe('public verification', () => {
     mockRegistry([
       { code: CODE, fileHash: pdfHash, issuedAt: 1_780_000_000, revokedAt: 1_790_000_000 },
     ]);
+    mockVerifyApi(CODE, pdfHash, { status: 'REVOKED' });
     const { unmount } = renderVerify(`/verify/${CODE}`);
     expect(await screen.findByText('This certificate has been revoked')).toBeInTheDocument();
     unmount();
 
     mockRegistry([]);
+    mockVerifyApiFailure(CODE, pdfHash, noPublicRecord);
     renderVerify(`/verify/${CODE}`);
     expect(await screen.findByText('No blockchain record for this ID')).toBeInTheDocument();
   });
@@ -46,6 +48,7 @@ describe('public verification', () => {
 
   it('verifies an uploaded PDF locally and detects tampering', async () => {
     mockRegistry([{ code: CODE, fileHash: pdfHash, issuedAt: 1_780_000_000 }]);
+    mockVerifyApi(CODE, pdfHash);
     const { user } = renderVerify('/verify');
     await user.click(screen.getByRole('tab', { name: 'PDF file' }));
 
@@ -70,6 +73,8 @@ describe('public verification', () => {
       { code: CODE, fileHash: `0x${'11'.repeat(32)}`, issuedAt: 1_780_000_000 },
       { code: 'CC-ZZZZ-YYYY-XXXX-WWWW', fileHash: pdfHash, issuedAt: 1_780_000_000 },
     ]);
+    mockVerifyApi(CODE, `0x${'11'.repeat(32)}`);
+    mockVerifyApiFailure('CC-ZZZZ-YYYY-XXXX-WWWW', pdfHash, noPublicRecord);
     const { user } = renderVerify(`/verify/${CODE}`);
     await screen.findByText('Registered and not revoked');
     await user.click(screen.getByRole('tab', { name: 'PDF file' }));
@@ -85,11 +90,7 @@ describe('public verification', () => {
   it('shows the Demo warning on a PDF check of a sandbox certificate (and not on a real one)', async () => {
     mockRegistry([{ code: CODE, fileHash: pdfHash, issuedAt: 1_780_000_000 }]);
     const answer = (demo: boolean) =>
-      server.use(
-        http.get(API(`/api/public/verify/files/${pdfHash}`), () =>
-          HttpResponse.json({ certificate: { demo } }),
-        ),
-      );
+      mockVerifyApi(CODE, pdfHash, { demo, institutionStanding: demo ? 'DEMO' : 'VERIFIED' });
     answer(true);
     const first = renderVerify('/verify');
     await first.user.click(screen.getByRole('tab', { name: 'PDF file' }));
@@ -97,7 +98,8 @@ describe('public verification', () => {
       screen.getByLabelText('Choose certificate PDF'),
       new File([pdfBytes], 'cert.pdf', { type: 'application/pdf' }),
     );
-    expect(await screen.findByText('Authentic and unmodified')).toBeInTheDocument();
+    expect(await screen.findByText('Demo record — not a genuine credential')).toBeInTheDocument();
+    expect(screen.queryByText('Authentic and unmodified')).not.toBeInTheDocument();
     expect(
       screen.getByText(/Demo record: issued by an unverified sandbox institution/),
     ).toBeInTheDocument();

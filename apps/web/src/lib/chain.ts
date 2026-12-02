@@ -119,36 +119,49 @@ const SELECTORS = {
 const strip0x = (h: string) => (h.startsWith('0x') ? h.slice(2) : h);
 const isBytes32 = (h: string) => /^0x[0-9a-f]{64}$/i.test(h);
 
+/** An RPC node that never answers must end in "could not check", not an endless wait. */
+export const RPC_TIMEOUT_MS = 15_000;
+
 async function ethCall(
   settings: ChainSettings,
   data: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  let res: Response;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
+  const timer = setTimeout(cancel, RPC_TIMEOUT_MS);
   try {
-    res = await fetch(settings.rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'eth_call',
-        params: [{ to: settings.registryAddress, data }, 'latest'],
-      }),
-    });
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') throw err;
-    throw new Error('Could not reach the blockchain network. Please try again.', { cause: err });
+    let res: Response;
+    try {
+      res = await fetch(settings.rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'eth_call',
+          params: [{ to: settings.registryAddress, data }, 'latest'],
+        }),
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new Error('Could not reach the blockchain network. Please try again.', { cause: err });
+    }
+    const body = (await res.json().catch(() => null)) as {
+      result?: string;
+      error?: { message?: string };
+    } | null;
+    if (!res.ok || !body || body.error || typeof body.result !== 'string') {
+      throw new Error('The blockchain network returned an error. Please try again.');
+    }
+    return body.result;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
-  const body = (await res.json().catch(() => null)) as {
-    result?: string;
-    error?: { message?: string };
-  } | null;
-  if (!res.ok || !body || body.error || typeof body.result !== 'string') {
-    throw new Error('The blockchain network returned an error. Please try again.');
-  }
-  return body.result;
 }
 
 function words(hex: string) {

@@ -28,6 +28,7 @@ const cert = (over: Partial<Shareable> = {}): Shareable => ({
   expiryDate: null,
   state: 'active',
   demo: false,
+  institutionVerified: true,
   verifyUrl: 'https://verify.example.org/verify/CC-ABCD-EFGH-JKMN-PQRS',
   recipientName: 'Stella Student',
   grade: 'Distinction',
@@ -37,15 +38,20 @@ const opts = { includeName: false, includeGrade: false, voice: 'student' as cons
 
 describe('sharing helpers', () => {
   it('promotes only active, non-demo certificates', () => {
-    expect(sharePolicy({ state: 'active', demo: false }).promote).toBe(true);
+    const ok = { demo: false, institutionVerified: true };
+    expect(sharePolicy({ ...ok, state: 'active' }).promote).toBe(true);
+    // An issuer that is not positively verified never unlocks promotion
+    const unverified = sharePolicy({ state: 'active', demo: false, institutionVerified: false });
+    expect(unverified.promote).toBe(false);
+    expect(unverified.notice).toMatch(/not currently confirmed/);
     for (const state of ['revoked', 'expired', 'pending'] as const) {
-      const p = sharePolicy({ state, demo: false });
+      const p = sharePolicy({ ...ok, state });
       expect(p.promote, state).toBe(false);
       expect(p.notice).toBeTruthy();
     }
-    expect(sharePolicy({ state: 'active', demo: true }).notice).toMatch(/Demo record/);
+    expect(sharePolicy({ ...ok, state: 'active', demo: true }).notice).toMatch(/Demo record/);
     // Demo wins over an "active" status
-    expect(sharePolicy({ state: 'active', demo: true }).promote).toBe(false);
+    expect(sharePolicy({ ...ok, state: 'active', demo: true }).promote).toBe(false);
   });
 
   it('warns about links nobody else can open', () => {
@@ -163,6 +169,7 @@ describe('share panel', () => {
 
   it.each([
     ['a Demo record', { demo: true }, /Demo record/],
+    ['an unverified institution', { institutionVerified: false }, /not currently confirmed/],
     ['a revoked certificate', { state: 'revoked' as const }, /revoked/],
     ['an expired certificate', { state: 'expired' as const }, /expired/],
     ['a pending certificate', { state: 'pending' as const }, /still being registered/],

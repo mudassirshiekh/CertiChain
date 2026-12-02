@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { VerifyPage } from '@/features/verify/VerifyPage';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { mockRegistry } from '@/test/chain-mock';
+import { certificateAnswer } from '@/test/verify-api';
 import { renderApp } from '@/test/render';
 import { API, server } from '@/test/server';
 import { TimelineView } from './LifecycleTimeline';
@@ -122,7 +123,7 @@ describe('proof explorer', () => {
     let calls = 0;
     server.use(
       http.get(API('/api/public/verify/certificates/CC-ABCD-EFGH-JKMN-PQRS'), () =>
-        HttpResponse.json({ certificate: { demo: false, registry: null } }),
+        HttpResponse.json(certificateAnswer('CC-ABCD-EFGH-JKMN-PQRS')),
       ),
       http.get(API('/api/public/verify/certificates/CC-ABCD-EFGH-JKMN-PQRS/timeline'), () =>
         HttpResponse.json({ error: { message: 'Upstream failure' } }, { status: 502 }),

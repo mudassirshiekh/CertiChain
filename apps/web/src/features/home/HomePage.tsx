@@ -12,7 +12,6 @@ import { Link, Navigate } from 'react-router';
 import { CertificateArt } from '@/components/brand/CertificateArt';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
-import { FullPageSpinner } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { homePathFor, useAuth } from '@/features/auth/auth';
 
@@ -58,10 +57,9 @@ const STEPS = [
   },
 ];
 
-/** Public landing page. Signed-in users go straight to their own home. */
+/** Public landing page, shown at once. Signed-in users move to their own home when known. */
 export function HomePage() {
-  const { me, isLoading } = useAuth();
-  if (isLoading) return <FullPageSpinner />;
+  const { me } = useAuth();
   if (me) return <Navigate to={homePathFor(me)} replace />;
   return (
     <div className="flex min-h-dvh flex-col bg-background">

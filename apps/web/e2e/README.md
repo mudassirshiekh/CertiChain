@@ -25,7 +25,10 @@ npm run test:e2e:ui -w @certichain/web             # Playwright UI mode, for wri
 npm run test:e2e:report -w @certichain/web         # open the last HTML report (CI runs)
 ```
 
-A full run takes about 3–4 minutes.
+A full run takes about 15 minutes on a small machine.
+
+Set `E2E_WEB_BUILD=1` to serve the production build instead of the dev server, which also checks that
+on-demand code is split correctly and loads.
 
 ## What a run does
 
@@ -70,6 +73,7 @@ Tag a test for mobile with `test('name', { tag: '@mobile' }, …)`.
 | `bulk.e2e.ts`           | CSV row errors, skip-invalid consent, confirmation, completed batch                                            |
 | `templates.e2e.ts`      | PDF preview, customize a built-in template, delete                                                             |
 | `verify.e2e.ts`         | public verification by ID/QR link (valid, revoked, unknown) and by PDF (authentic, tampered, revoked, non-PDF) |
+| `trust.e2e.ts`          | fail-closed verification by QR, ID and PDF during API/RPC outages and for Demo records; session isolation      |
 | `ui-regressions.e2e.ts` | M4.1 regressions: tabs layout/active state, switch, checkbox, dialog/menu open and close, horizontal overflow  |
 
 `support.ts` holds the helpers. Background data (for example, an already-anchored certificate

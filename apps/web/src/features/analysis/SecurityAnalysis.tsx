@@ -151,8 +151,17 @@ function ReportForm({ input }: { input: AnalysisInput }) {
   );
 }
 
+/** An intact record is not a genuine credential unless the issuer's standing passed as well. */
+function verdictPill(a: Analysis) {
+  const intact = a.verdict === 'ORIGINAL' || a.verdict === 'REGISTERED_ID_ONLY';
+  const trusted = a.checks.some((c) => c.id === 'issuer' && c.status === 'PASSED');
+  if (intact && a.demo) return { tone: 'amber' as const, label: 'Demo, not genuine' };
+  if (intact && !trusted) return { tone: 'amber' as const, label: 'Issuer not confirmed' };
+  return VERDICT[a.verdict];
+}
+
 export function AnalysisView({ a, input }: { a: Analysis; input: AnalysisInput }) {
-  const v = VERDICT[a.verdict];
+  const v = verdictPill(a);
   return (
     <div className="grid gap-4">
       {a.demo && (
@@ -240,7 +249,9 @@ export function SecurityAnalysisPanel({ code, fileHash }: AnalysisInput) {
           onRetry={() => void query.refetch()}
         />
       )}
-      {run && query.data && <AnalysisView a={query.data} input={{ code, fileHash }} />}
+      {run && query.data && !query.isError && (
+        <AnalysisView a={query.data} input={{ code, fileHash }} />
+      )}
     </section>
   );
 }

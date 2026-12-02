@@ -4,8 +4,7 @@ import { NotFound } from '@/components/not-found';
 import { FullPageSpinner } from '@/components/page';
 import { Skeleton } from '@/components/ui/skeleton';
 import { GuestOnly, RequireAuth, RequireRole, StaffOnly } from '@/features/auth/guards';
-import { StudentLayout } from '@/features/student/StudentLayout';
-import { AppLayout } from '@/layouts/AppLayout';
+import { RouteError } from '@/components/route-error';
 
 /** Code-split page: each route's code (and heavy libraries like charts) loads on demand. */
 function page(load: () => Promise<ComponentType>, fallback: 'app' | 'full' = 'app') {
@@ -44,7 +43,14 @@ const publicBadge = page(
 );
 const verify = page(() => import('@/features/verify/VerifyPage').then((m) => m.VerifyPage), 'full');
 
-export const routes: RouteObject[] = [
+// The signed-in frames (navigation, search, signing jobs) are not needed by public pages
+const studentLayout = page(
+  () => import('@/features/student/StudentLayout').then((m) => m.StudentLayout),
+  'full',
+);
+const appLayout = page(() => import('@/layouts/AppLayout').then((m) => m.AppLayout), 'full');
+
+const pages: RouteObject[] = [
   {
     path: '/',
     element: page(() => import('@/features/home/HomePage').then((m) => m.HomePage), 'full'),
@@ -126,7 +132,7 @@ export const routes: RouteObject[] = [
         element: <RequireRole roles={['STUDENT']} />,
         children: [
           {
-            element: <StudentLayout />,
+            element: studentLayout,
             children: [
               {
                 path: '/student',
@@ -158,7 +164,7 @@ export const routes: RouteObject[] = [
         element: <StaffOnly />,
         children: [
           {
-            element: <AppLayout />,
+            element: appLayout,
             children: [
               {
                 element: <RequireRole roles={['INSTITUTION_ADMIN', 'ISSUER']} />,
@@ -298,5 +304,7 @@ export const routes: RouteObject[] = [
     ],
   },
 ];
+
+export const routes: RouteObject[] = [{ errorElement: <RouteError />, children: pages }];
 
 export const createRouter = () => createBrowserRouter(routes);

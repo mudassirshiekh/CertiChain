@@ -21,7 +21,15 @@ const withSandbox = () => vi.stubEnv('VITE_EXTRA_REGISTRIES', JSON.stringify([SA
 const apiSays = (registry: { chainId: number; address: string } | null, demo = false) =>
   server.use(
     http.get(API(`/api/public/verify/certificates/${CODE}`), () =>
-      HttpResponse.json({ certificate: { code: CODE, status: 'VALID', demo, registry } }),
+      HttpResponse.json({
+        certificate: {
+          code: CODE,
+          status: 'VALID',
+          demo,
+          institutionStanding: demo ? 'DEMO' : 'VERIFIED',
+          registry,
+        },
+      }),
     ),
   );
 
@@ -70,8 +78,9 @@ describe('verification page across registries', () => {
       rpc: SANDBOX.rpcUrl,
     });
     renderApp(`/verify/${CODE}`, <VerifyPage />, '/verify/:code');
-    expect(await screen.findByText('Registered and not revoked')).toBeInTheDocument();
-    expect(await screen.findByText(/Demo record/)).toBeInTheDocument();
+    expect(await screen.findByText('Demo record — not a genuine credential')).toBeInTheDocument();
+    expect(screen.getByText(/Demo record: issued by/)).toBeInTheDocument();
+    expect(screen.queryByText('Registered and not revoked')).not.toBeInTheDocument();
     expect(sandbox.length).toBeGreaterThan(0);
     expect(prod).toHaveLength(0);
   });

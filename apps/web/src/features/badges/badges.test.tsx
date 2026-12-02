@@ -24,7 +24,7 @@ const pub = (over: Record<string, unknown> = {}) => ({
   awardedAt: '2026-11-01T00:00:00.000Z',
   expiresAt: null,
   recipientLabel: 'Priya S.',
-  institution: { name: 'Alpha University', slug: null, isDemo: false },
+  institution: { name: 'Alpha University', slug: null, isDemo: false, verified: true },
   demo: false,
   linkedCertificate: null,
   badgeEvidence: { anchored: false, note },
@@ -104,7 +104,7 @@ describe('public badge page', () => {
             state: 'revoked',
             stateReason: 'Revoked by the issuing institution',
             demo: true,
-            institution: { name: 'Demo U', slug: null, isDemo: true },
+            institution: { name: 'Demo U', slug: null, isDemo: true, verified: false },
           }),
         ),
       ),
@@ -127,6 +127,25 @@ describe('public badge page', () => {
 });
 
 describe('student badges', () => {
+  it('never presents or promotes a badge of an unverified institution', async () => {
+    const unverified = mine({
+      shareConsent: true,
+      canShare: false,
+      institution: { name: 'Alpha University', slug: null, isDemo: false, verified: false },
+    });
+    mockMe(student());
+    server.use(
+      http.get(API('/api/student/badges'), () => HttpResponse.json({ data: [unverified] })),
+    );
+    renderApp('/student/badges');
+    expect(
+      await screen.findByText(/Only an active badge from a verified institution/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Issuer not verified')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Share on LinkedIn/ })).not.toBeInTheDocument();
+  });
+
   it('lists badges, asks consent before sharing, and never offers promotion for demo or revoked badges', async () => {
     mockMe(student());
     let consent: boolean | null = null;
@@ -155,7 +174,9 @@ describe('student badges', () => {
     // Only the active, non-demo badge has a consent control
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     expect(screen.getByText(/cannot be promoted/i)).toBeInTheDocument();
-    expect(screen.getByText(/Only an active badge can be promoted/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only an active badge from a verified institution/),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox'));
     await waitFor(() => expect(consent).toBe(true));
     const link = await screen.findByRole('link', { name: /share on linkedin/i });

@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { VerifyPage } from '@/features/verify/VerifyPage';
 import { mockRegistry } from '@/test/chain-mock';
+import { mockVerifyApi } from '@/test/verify-api';
 import { renderApp } from '@/test/render';
 import { API, meFixture, mockMe, server } from '@/test/server';
 
@@ -51,25 +52,23 @@ describe('demo mode in the interface', () => {
 
   it('flags a demo record on the public verification page', async () => {
     mockRegistry([{ code: CODE, fileHash: `0x${'a'.repeat(64)}`, issuedAt: 1_780_000_000 }]);
-    server.use(
-      http.get(API(`/api/public/verify/certificates/${CODE}`), () =>
-        HttpResponse.json({ certificate: { code: CODE, status: 'VALID', demo: true } }),
-      ),
-    );
+    mockVerifyApi(CODE, `0x${'a'.repeat(64)}`, { demo: true, institutionStanding: 'DEMO' });
     renderApp(`/verify/${CODE}`, <VerifyPage />, '/verify/:code');
-    expect(await screen.findByText('Registered and not revoked')).toBeInTheDocument();
-    expect(
-      await screen.findByText(/Demo record: issued by an unverified sandbox/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Demo record — not a genuine credential')).toBeInTheDocument();
+    expect(screen.getByText(/Demo record: issued by an unverified sandbox/)).toBeInTheDocument();
+    expect(screen.queryByText('Registered and not revoked')).not.toBeInTheDocument();
   });
 
-  it('does not flag a normal record, and still verifies when the API is unreachable', async () => {
+  it('does not present a record as genuine when the API is unreachable', async () => {
     mockRegistry([{ code: CODE, fileHash: `0x${'a'.repeat(64)}`, issuedAt: 1_780_000_000 }]);
     server.use(
       http.get(API(`/api/public/verify/certificates/${CODE}`), () => HttpResponse.error()),
     );
     renderApp(`/verify/${CODE}`, <VerifyPage />, '/verify/:code');
-    expect(await screen.findByText('Registered and not revoked')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Blockchain record found, authenticity not confirmed'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Registered and not revoked')).not.toBeInTheDocument();
     expect(screen.queryByText(/Demo record/)).not.toBeInTheDocument();
   });
 });

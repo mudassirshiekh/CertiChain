@@ -477,3 +477,39 @@ Live: https://certichain-three.vercel.app (Vercel), https://certichain-api-y36t.
 - Safeguards: `apps/api/test/isolation.ts`; E2E service settings: `apps/web/e2e/env.ts`. Test processes get OS variables plus pinned values only, `dotenv` points at a missing file, and only `TEST_DATABASE_URL`/`DATABASE_URL` are parsed from `apps/api/.env` to derive `*_test`/`*_e2e_test`.
 - Fail closed: local database host and suffix, local http RPC, chain 31337, Hardhat node check before deploys, Hardhat public keys only, no SMTP. Regression tests: `test/isolation.test.ts` (12).
 - Results: API 432/432, E2E 104/104 (no wrapper), contracts 76/76, typecheck, lint, prettier (api, web/e2e, docs), secret audit pass. Web unit and cross-engine suites not rerun.
+
+## Performance audit (2-3 Dec 2026, audit only, no changes; progress note NOT committed)
+
+- Isolation fix pushed as `9669622`; Vercel deploy succeeded, API healthy.
+- Warm: pages ready 1.2-3.5 s (one 5.0 s just after deploy), API 0.2-0.9 s. Cold start NOT reproduced: API answered in 0.43 s after 27 min without requests from this machine (other traffic, a monitor or the plan unknown; check Render dashboard).
+- Confirmed (API simulated in the browser): persistent `/api/auth/me` errors loop forever on `/` and `/login` (31 calls/30 s, spinner); public pages block on a slow API; `manualChunks` in `vite.config.ts` loads charts, pdf.js and MetaMask Connect up front (trial build 595 -> 193 KB brotli, runtime untested).
+- Plan awaiting approval: fix loop; render public pages first; backend wake-up state; fix chunking; static HTML shell; optional uptime ping.
+
+## Performance priorities 1-5 (3 Dec 2026, implemented locally; NOT committed, pushed or deployed)
+
+- Loop fix: `STARTUP_KEYS` defaults in `lib/queryClient.ts` (bounded retry from `lib/availability.ts`, session `retryOnMount: false`). Public/auth pages render at once; `RequireAuth` renders nothing protected until `/api/auth/me` answers. Server notices: `features/auth/session-status.ts`, `components/server-status.tsx`. Verify page never says "no record" while the registry is unknown and several exist.
+- Splitting: `manualChunks` removed, signed-in layouts lazy, `RouteError` reloads once on a missing chunk, static shell in `index.html` (keep it matching `FullPageSpinner`).
+- E2E can run on the production build: `E2E_WEB_BUILD=1`; new `e2e/resilience.e2e.ts`.
+- Local build, same method: initial JS brotli 595 -> 136 KB (gzip 738 -> 160); `/login` cold ready 1.45 -> 0.92 s; with 30 s API delay 31.5 -> 1.0 s; persistent 502: loop -> 6 session calls.
+- Results: web 260/260, typecheck, lint, format, build, secret audit, isolation 12/12; E2E on production build 112/113 (one test-only bug, fixed, resilience rerun 12/12); cross-engine wallet 25/25.
+- Open: `/login` CLS 0.096 from the wallet panel (older); Vercel serves index.html for missing assets; real cold start still unmeasured.
+
+## Fail-closed verification and session isolation (3 Dec 2026, implemented locally; NOT committed, pushed or deployed)
+
+- Genuine only when a fresh, well-formed API answer matches the record read on-chain (ID hash + registry) with status VALID, not demo, `institutionStanding` VERIFIED. Logic: `apps/web/src/features/verify/trust.ts`, UI `VerdictCard.tsx` (integrity and authenticity shown apart). Records on a non-default registry keep a Demo warning unless the API confirms non-demo. Registry reads time out after 15 s.
+- API: public verify returns `institutionStanding`; student certificates and badges return `institution.verified`; session institution returns `onchainSuspended`. Revocation requested but not on-chain gives INCONCLUSIVE; employer VALID needs the issuer check PASSED. No migration.
+- Sharing, badge promotion and teal "genuine/active" labels need a verified issuer; unverified badge PNGs are stamped.
+- Session: protected pages close on the second failed re-check; account data purged on identity change (`lib/sessionSync.ts`); cross-tab and back/forward-cache recheck; an unconfirmed sign-out is finished before the session is used again.
+- DEPLOY ORDER: API (Render) before or with web (Vercel). New web on the old API shows everything as unconfirmed and locks sharing.
+- Results (verification work): web 336/336, E2E on production build 133/133, cross-engine 25/25 (simulated wallets), contracts 76/76, typecheck, lint, build, secret audit pass. `format:check` fails only on three committed ignition deployment files (older).
+
+### Release readiness (3 Dec 2026, NOT committed, pushed or deployed)
+
+- Deadlock (`registry-isolation.test.ts`, shown on "database rule"): application concurrency, pre-existing in 9669622. `queueVerificationEmail` was fire-and-forget and untracked, so `flushEmailTasks()` did not wait for its `user_tokens` INSERT; `resetDb()`'s TRUNCATE and that INSERT blocked each other (captured with `pg_blocking_pids`). Not parallelism (`fileParallelism: false`) and not connection lifecycle. Reproduced on the committed copy too (own throwaway DB). Fix: `track()` it (`auth/email.service.ts`); regression test in `email-recovery.test.ts` (fails before, passes after). No production impact found: TRUNCATE and the flush exist only in tests.
+- Web test fix: `recovery.test.tsx` served `{}` as analytics, so the page crashed (`totals` undefined) and raced the banner assertion; lazy `AppLayout` widened the race. Now uses the complete `analyticsFixture` (moved to `src/test/server.ts`, shared with `analytics.test.tsx`).
+- Results: API 435/435; web 336/336 (twice); E2E production build 133/133; typecheck, lint, build, secret audit (510 files) pass. Known timing limitation: a cold first render of a code-split page can exceed the 5 s `asyncUtilTimeout` under load (seen once each on ui-shell and analytics; 0/8 and 3/3 on rerun).
+- Compatibility: committed web (9669622) + new API/shared: web typecheck passes and its own E2E suite 104/104 against the new API (production build, throwaway DBs, since dropped). API changes are additive; no migration, env or request change.
+- Stage A (3 Dec 2026, approved): Commit A `dc274d8` ("fix: strengthen credential authenticity and backend reliability", `apps/api` + `packages/shared`, 16 files) pushed to origin/main. Rollback reference: `9669622` (Render deploy and Vercel deployment `2UepQNTPWNt2fRf4k4PdKfFLZRBP`). Commit B (web + docs) waited for the new Render API.
+- Stage A live (3 Dec 2026): Render Live on `dc274d8` (1m 47s; actual previous Render deploy `2e04e01`, whose API/shared/dependency files equal `9669622`). Acceptance passed: 23 API/chain checks (health, sample VALID/demo/`institutionStanding` DEMO/sandbox registry, fingerprints and receipt unchanged and matching the chain) and the previous website against the new API in a browser. Stage B approved. Rollback for B: Vercel deployment `9FDQmzskDb1fCpXoPCc92z5P2YR6`.
+- Deploy order: commit 1 = `apps/api` + `packages/shared` (Vercel rebuild of it ships the old web unchanged at runtime); deploy Render manually and check; then commit 2 = `apps/web` + docs. Rollback: Vercel promote previous deployment first, then Render rollback; no schema change either way.
+- Performance kept: initial JS brotli 136 KB, pages ready ~0.9 s even with a 30/60 s API delay, persistent 502 stops at 6 session calls. All JS 791 -> 815 KB brotli.

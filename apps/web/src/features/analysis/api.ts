@@ -20,6 +20,7 @@ export function useAnalysis(input: AnalysisInput, enabled: boolean) {
     enabled,
     retry: false,
     staleTime: 15_000,
+    gcTime: 0,
   });
 }
 

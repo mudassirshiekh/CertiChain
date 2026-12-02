@@ -33,5 +33,6 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  localStorage.removeItem('certichain-signout-pending');
 });
 afterAll(() => server.close());

@@ -3,63 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/render';
-import { API, apiError, meFixture, mockMe, server } from '@/test/server';
+import {
+  analyticsFixture as analytics,
+  API,
+  apiError,
+  meFixture,
+  mockMe,
+  server,
+} from '@/test/server';
 import { formatNative } from './api';
-
-const analytics = (over: Record<string, unknown> = {}) => ({
-  range: { from: null, to: null },
-  isDemo: false,
-  generatedAt: '2026-12-01T00:00:00.000Z',
-  sources: { database: 'DB source text', blockchain: 'Chain source text' },
-  totals: { total: 12, anchored: 10, active: 7, revoked: 2, expired: 1, pending: 2, failed: 0 },
-  issuance: {
-    daily: [
-      { period: '2026-11-30', count: 5 },
-      { period: '2026-12-01', count: 7 },
-    ],
-    monthly: [{ period: '2026-11', count: 12 }],
-  },
-  byCourse: [
-    { label: 'Data Science', count: 8 },
-    { label: 'Ethics', count: 4 },
-  ],
-  byTemplate: [{ label: 'Royal Premium', count: 12 }],
-  verification: {
-    total: 9,
-    byMethod: { ID: 3, QR: 5, UPLOAD: 1 },
-    byResult: { VALID: 8, REVOKED: 1 },
-    daily: [{ period: '2026-12-01', count: 9 }],
-    note: 'Verification note',
-  },
-  claims: {
-    recipients: 10,
-    recipientsWithCertificates: 8,
-    claimedRecipients: 4,
-    claimRate: 0.5,
-    invitations: { sent: 6, used: 4, pending: 1, expired: 1, cancelled: 0 },
-  },
-  blockchain: {
-    issueTransactions: 3,
-    revokeTransactions: 1,
-    totalTransactions: 4,
-    certificatesAnchored: 10,
-    certificatesPerTransaction: 3.3,
-    fees: [
-      {
-        chainId: 11155111,
-        chainName: 'Sepolia',
-        symbol: 'ETH',
-        testnet: true,
-        transactions: 4,
-        withRecordedFee: 3,
-        gasUsed: '300000',
-        feeWei: '1500000000000000',
-      },
-    ],
-    feeNote: 'Fee note',
-  },
-  ...over,
-});
 
 describe('analytics page', () => {
   it('shows totals, charts, claims and honest blockchain fee labelling', async () => {

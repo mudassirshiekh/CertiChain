@@ -489,7 +489,12 @@ export function CertificateDetailPage() {
                     : c.expired
                       ? 'expired'
                       : 'active',
-              demo: !!institution?.isDemo,
+              // Unknown standing never unlocks promotion
+              demo: institution?.isDemo === true,
+              institutionVerified:
+                institution?.isDemo === false &&
+                institution.status === 'APPROVED' &&
+                institution.onchainSuspended === false,
               verifyUrl: c.verifyUrl,
               recipientName: c.recipientName,
               grade: c.grade,

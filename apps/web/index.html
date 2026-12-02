@@ -23,9 +23,87 @@
         } catch (e) {}
       })();
     </script>
+    <style>
+      /* Shown until the app starts. Mirrors <FullPageSpinner> so nothing moves when it takes over. */
+      body {
+        margin: 0;
+      }
+      .boot {
+        display: flex;
+        min-height: 100vh;
+        min-height: 100dvh;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        background: #f7f9fc;
+      }
+      .boot img {
+        width: 3rem;
+        height: 3rem;
+        object-fit: contain;
+        animation: boot-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      .boot .boot-dark,
+      .dark .boot .boot-light {
+        display: none;
+      }
+      .dark .boot {
+        background: #0a0f1a;
+      }
+      .dark .boot .boot-dark {
+        display: block;
+      }
+      .boot-track {
+        width: 6rem;
+        height: 0.25rem;
+        overflow: hidden;
+        border-radius: 999px;
+        background: rgb(128 140 165 / 0.2);
+      }
+      .boot-track div {
+        width: 50%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #1d5cf0, #1f8fd0);
+        animation: boot-bar 1.2s ease-in-out infinite;
+      }
+      @keyframes boot-pulse {
+        50% {
+          opacity: 0.5;
+        }
+      }
+      @keyframes boot-bar {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(200%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot img,
+        .boot-track div {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="status" aria-label="Loading">
+        <img
+          class="boot-light"
+          src="/brand/logo-icon-light.png"
+          alt="CertiChain"
+          width="48"
+          height="48"
+        />
+        <img class="boot-dark" src="/brand/logo-icon.png" alt="" width="48" height="48" />
+        <div class="boot-track"><div></div></div>
+      </div>
+    </div>
+    <noscript>CertiChain needs JavaScript to run.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

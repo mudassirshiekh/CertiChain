@@ -1,15 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, isApiError } from '@/lib/api';
+import { withDeadline } from '@/lib/availability';
 import { ME_KEY } from '@/lib/queryClient';
+import { announceSessionChange, isSignOutPending, setSignOutPending } from '@/lib/sessionSync';
 import type { Me } from '@/lib/types';
+
+const SIGN_OUT_TIMEOUT_MS = 10_000;
+
+/** Ends the server session; the pending mark stays until the server has confirmed. */
+async function signOutOnServer(signal: AbortSignal) {
+  setSignOutPending(true);
+  await withDeadline(
+    signal,
+    (s) => api.post<void>('/api/auth/logout', undefined, s),
+    SIGN_OUT_TIMEOUT_MS,
+  );
+  setSignOutPending(false);
+}
 
 /** Current session (null when signed out). */
 export function useMe() {
   return useQuery({
     queryKey: ME_KEY,
     queryFn: async ({ signal }) => {
+      // An unfinished sign-out is finished first: the old session must never reappear
+      if (isSignOutPending()) {
+        await signOutOnServer(signal).catch(() => undefined);
+        return null;
+      }
       try {
-        return await api.get<Me>('/api/auth/me', undefined, signal);
+        return await withDeadline(signal, (s) => api.get<Me>('/api/auth/me', undefined, s));
       } catch (err) {
         if (isApiError(err) && err.status === 401) return null;
         throw err;
@@ -53,8 +73,10 @@ export function useLogin() {
     mutationFn: (input: { email: string; password: string }) =>
       api.post<Me>('/api/auth/login', input),
     onSuccess: (me) => {
+      setSignOutPending(false);
       qc.clear();
       qc.setQueryData(ME_KEY, me);
+      announceSessionChange();
     },
   });
 }
@@ -62,10 +84,13 @@ export function useLogin() {
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<void>('/api/auth/logout'),
+    mutationFn: () => signOutOnServer(new AbortController().signal),
+    // Offline must still sign out here, not wait paused with the pages open
+    networkMode: 'always',
     onSettled: () => {
       qc.clear();
       qc.setQueryData(ME_KEY, null);
+      announceSessionChange();
     },
   });
 }
@@ -74,7 +99,9 @@ export function useLogout() {
 export function useSetSession() {
   const qc = useQueryClient();
   return (me: Me) => {
+    setSignOutPending(false);
     qc.clear();
     qc.setQueryData(ME_KEY, me);
+    announceSessionChange();
   };
 }

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/render';
-import { API, apiError, meFixture, mockMe, server } from '@/test/server';
+import { analyticsFixture, API, apiError, meFixture, mockMe, server } from '@/test/server';
 
 describe('forgot password', () => {
   it('validates the address and shows the same neutral message for any account', async () => {
@@ -117,7 +117,7 @@ describe('email confirmation', () => {
         resent++;
         return HttpResponse.json({ outcome: 'sent' }, { status: 202 });
       }),
-      http.get(API('/api/analytics'), () => HttpResponse.json({})),
+      http.get(API('/api/analytics'), () => HttpResponse.json(analyticsFixture())),
     );
     const user = userEvent.setup();
     renderApp('/analytics');
@@ -128,7 +128,7 @@ describe('email confirmation', () => {
 
   it('hides the banner for a confirmed account', async () => {
     mockMe({ ...meFixture(), user: { ...meFixture().user, emailVerified: true } });
-    server.use(http.get(API('/api/analytics'), () => HttpResponse.json({})));
+    server.use(http.get(API('/api/analytics'), () => HttpResponse.json(analyticsFixture())));
     renderApp('/analytics');
     await screen.findByRole('heading', { name: 'Analytics' });
     expect(

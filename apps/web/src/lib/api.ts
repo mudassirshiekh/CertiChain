@@ -88,7 +88,10 @@ async function send(method: string, path: string, opts: RequestOptions = {}): Pr
     throw new ApiError(
       res.status,
       body?.error?.code ?? `HTTP_${res.status}`,
-      body?.error?.message ?? `Request failed (${res.status})`,
+      body?.error?.message ??
+        ([502, 503, 504].includes(res.status)
+          ? 'The CertiChain server is starting or temporarily unavailable. Please try again in a moment.'
+          : `Request failed (${res.status})`),
       body?.error?.details,
     );
   }
@@ -104,7 +107,8 @@ async function json<T>(method: string, path: string, opts?: RequestOptions): Pro
 export const api = {
   get: <T>(path: string, query?: Record<string, QueryValue>, signal?: AbortSignal) =>
     json<T>('GET', path, { query, signal }),
-  post: <T>(path: string, body?: unknown) => json<T>('POST', path, { body: body ?? {} }),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    json<T>('POST', path, { body: body ?? {}, signal }),
   put: <T>(path: string, body: unknown) => json<T>('PUT', path, { body }),
   patch: <T>(path: string, body: unknown) => json<T>('PATCH', path, { body }),
   postFile: <T>(path: string, file: Blob) => json<T>('POST', path, { body: file }),

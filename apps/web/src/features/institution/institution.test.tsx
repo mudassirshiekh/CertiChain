@@ -138,6 +138,7 @@ const inst = (over: Partial<Institution> = {}): Institution => ({
   statusReason: null,
   onchainIssuerId: '0x' + 'ab'.repeat(32),
   isDemo: false,
+  onchainSuspended: false,
   approvedAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',

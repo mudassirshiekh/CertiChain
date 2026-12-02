@@ -73,7 +73,7 @@ describe('security analysis', () => {
     expect(asked).toBeNull();
     expect(screen.getByText(/the PDF is not compared/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Run security analysis' }));
-    expect(await screen.findByText('Registered, PDF not checked')).toBeInTheDocument();
+    expect(await screen.findByText('Demo, not genuine')).toBeInTheDocument();
     expect(screen.queryByText('Original')).not.toBeInTheDocument();
     for (const label of ['Passed', 'Not checked', 'Warning', 'Unavailable', 'Failed']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
@@ -82,6 +82,28 @@ describe('security analysis', () => {
     expect(screen.getByText(/2 anonymous verifier reports are on record/)).toBeInTheDocument();
     expect(asked!.get('code')).toBe(CODE);
     expect(asked!.get('fileHash')).toBeNull();
+  });
+
+  it.each([
+    ['PASSED', 'Original'],
+    ['WARNING', 'Issuer not confirmed'],
+    ['UNAVAILABLE', 'Issuer not confirmed'],
+  ] as const)('labels an intact file by the issuer check as well (%s)', async (status, label) => {
+    const issuer = {
+      id: 'issuer' as const,
+      title: 'Issuer trust',
+      status,
+      explanation: 'x',
+      evidence: [],
+    };
+    server.use(
+      http.get(API('/api/public/verify/analysis'), () =>
+        HttpResponse.json(analysis({ verdict: 'ORIGINAL', demo: false, checks: [issuer] })),
+      ),
+    );
+    const { user } = renderApp('/x', <SecurityAnalysisPanel code={CODE} />, '/x');
+    await user.click(screen.getByRole('button', { name: 'Run security analysis' }));
+    expect(await screen.findByText(label)).toBeInTheDocument();
   });
 
   it('sends only the PDF fingerprint, and reports an unreachable analysis honestly', async () => {

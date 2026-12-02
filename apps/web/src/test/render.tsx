@@ -6,7 +6,7 @@ import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-rout
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/features/theme/theme';
-import { createQueryClient } from '@/lib/queryClient';
+import { createQueryClient, STARTUP_KEYS } from '@/lib/queryClient';
 import { routes as appRoutes } from '@/router';
 
 /**
@@ -19,6 +19,9 @@ export function renderApp(path: string, element?: ReactNode, routePath = path) {
     queries: { retry: false, staleTime: 0 },
     mutations: { retry: false },
   });
+  for (const key of STARTUP_KEYS) {
+    client.setQueryDefaults(key, { ...client.getQueryDefaults(key), retry: false });
+  }
   const routes: RouteObject[] = element
     ? [
         { path: routePath, element },

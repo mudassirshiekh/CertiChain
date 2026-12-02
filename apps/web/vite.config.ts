@@ -16,21 +16,8 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        // Long-lived vendor chunks: app deploys don't invalidate cached libraries
-        manualChunks(id: string) {
-          if (!id.includes('node_modules')) return undefined;
-          // Module ids always use forward slashes, even on Windows
-          if (/\/node_modules\/(react|react-dom|scheduler|react-router)\//.test(id)) return 'react';
-          if (/\/node_modules\/(@radix-ui|radix-ui)\//.test(id)) return 'radix';
-          if (/\/node_modules\/(recharts|d3-[a-z]+|victory-vendor)\//.test(id)) return 'charts';
-          return 'vendor';
-        },
-      },
-    },
-  },
+  // No manual vendor chunks: grouping all libraries together pulled on-demand ones (charts, PDF
+  // reading, MetaMask Connect) into the first load. Vite's own splitting follows the lazy imports.
   // Pre-bundle the MetaMask Connect fallback (loaded on demand) so its first use doesn't reload the page
   optimizeDeps: { include: ['@metamask/connect-evm'] },
   server: {

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { chainName, METAMASK_DOWNLOAD_URL, WalletError } from '@/lib/wallet';
+import { useSlow } from '@/lib/availability';
 import { requestChallenge, useWalletConfig, type WalletProof, type WalletPurpose } from './api';
 import { timing } from './timing';
 import { useMetaMask } from './useMetaMask';
@@ -47,6 +48,7 @@ export function MetaMaskPanel({
 }: Props) {
   const wallet = useMetaMask();
   const config = useWalletConfig();
+  const waitingForServer = useSlow(config.isLoading);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
   const busy = phase !== 'idle';
@@ -134,10 +136,20 @@ export function MetaMaskPanel({
     }
   }
 
+  const configError = config.isError && (
+    <div className="grid justify-items-start gap-2">
+      <FormError message={errorMessage(config.error)} />
+      <Button type="button" size="sm" variant="outline" onClick={() => void config.refetch()}>
+        Retry MetaMask setup
+      </Button>
+    </div>
+  );
+
   if (wallet.status === 'detecting' || config.isLoading) {
     return (
       <div className={cn('flex items-center gap-2 text-sm text-muted-foreground', className)}>
-        <Loader2 className="size-4 animate-spin" aria-hidden /> Checking for MetaMask…
+        <Loader2 className="size-4 animate-spin" aria-hidden />{' '}
+        {waitingForServer ? 'Waiting for the server to enable MetaMask…' : 'Checking for MetaMask…'}
       </div>
     );
   }
@@ -153,6 +165,7 @@ export function MetaMaskPanel({
           computer, or open the app directly on a phone).
         </p>
         <FormError message={error} />
+        {configError}
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -181,7 +194,7 @@ export function MetaMaskPanel({
 
   return (
     <div className={cn('grid gap-3', className)}>
-      {config.isError && <FormError message={errorMessage(config.error)} />}
+      {configError}
       {wallet.status === 'connected' && wallet.address && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
           <span className="flex min-w-0 items-center gap-2">

@@ -13,6 +13,8 @@ export interface Shareable {
   expiryDate: string | null;
   state: ShareState;
   demo: boolean;
+  /** True only when the issuer is positively known to be approved, not suspended and not a sandbox. */
+  institutionVerified: boolean;
   /** The canonical public verification link, as built by the server from APP_URL. */
   verifyUrl: string;
   /** Optional personal information: only used when the sharer has opted in. */
@@ -26,11 +28,16 @@ export interface ShareOptions {
   voice: 'student' | 'institution';
 }
 
+type Eligibility = Pick<Shareable, 'state' | 'demo' | 'institutionVerified'>;
+
+const UNVERIFIED_NOTICE =
+  'The issuing institution is not currently confirmed as verified, so this certificate cannot be promoted as an achievement. You can still copy its verification link or QR code.';
+
 /**
- * Only an active, non-demo certificate may be promoted as an achievement. Anything else can still
+ * Only an active, non-demo certificate of a verified institution may be promoted as an achievement. Anything else can still
  * be linked to (the verification page tells the truth) but is never presented as a valid credential.
  */
-export function sharePolicy(s: Pick<Shareable, 'state' | 'demo'>): {
+export function sharePolicy(s: Eligibility): {
   promote: boolean;
   notice: string | null;
 } {
@@ -62,17 +69,20 @@ export function sharePolicy(s: Pick<Shareable, 'state' | 'demo'>): {
         'This certificate is still being registered on the blockchain. Sharing opens once it is confirmed.',
     };
   }
+  if (s.institutionVerified !== true) return { promote: false, notice: UNVERIFIED_NOTICE };
   return { promote: true, notice: null };
 }
 
 /** Short tooltip text for a disabled achievement action, or null when the certificate is eligible. */
-export function lockReason(s: Pick<Shareable, 'state' | 'demo'>): string | null {
+export function lockReason(s: Eligibility): string | null {
   if (s.demo)
     return 'Not available for Demo certificates: test data is never promoted as an achievement.';
   if (s.state === 'revoked') return 'Not available: this certificate was revoked.';
   if (s.state === 'expired') return 'Not available: this certificate has expired.';
   if (s.state === 'pending')
     return 'Available once the certificate is confirmed on the blockchain.';
+  if (s.institutionVerified !== true)
+    return 'Not available: the issuing institution is not confirmed as verified.';
   return null;
 }
 
