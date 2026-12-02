@@ -1,6 +1,7 @@
 import { execSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TEST_CHAIN } from './chain';
+import { assertIsolatedEnv, isolatedEnv } from './isolation';
 import {
   contractsDir,
   deployRegistry,
@@ -9,7 +10,6 @@ import {
   hardhatCli,
   waitForRpc,
 } from './registry';
-import { resolveTestDatabaseUrl } from './testDb';
 
 const apiDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -18,10 +18,13 @@ const apiDir = fileURLToPath(new URL('..', import.meta.url));
  * 2. Starts a throwaway local Hardhat chain and deploys the real CertiChainRegistry to it,
  *    so anchoring tests exercise actual transactions (no mocked blockchain).
  */
-export default async function setup() {
+export default async function setup(project: { config: { env: Record<string, string> } }) {
+  // Fail before touching anything if the test configuration is not purely local
+  assertIsolatedEnv(project.config.env);
+  const databaseUrl = project.config.env.DATABASE_URL!;
   execSync('npx prisma migrate deploy', {
     cwd: apiDir,
-    env: { ...process.env, DATABASE_URL: resolveTestDatabaseUrl() },
+    env: isolatedEnv({ DATABASE_URL: databaseUrl }),
     stdio: 'pipe',
   });
 
@@ -29,6 +32,7 @@ export default async function setup() {
 
   const node = spawn(process.execPath, [hardhatCli, 'node', '--port', String(TEST_CHAIN.port)], {
     cwd: contractsDir,
+    env: isolatedEnv(),
     stdio: 'ignore',
   });
   await waitForRpc(TEST_CHAIN.rpcUrl, 60_000);

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isolatedEnv } from '../../api/test/isolation';
 import { resolveE2eDatabaseUrl } from '../../api/test/testDb';
 
 /**
@@ -10,7 +11,7 @@ export default function globalTeardown() {
   if (process.env.E2E_KEEP_DATA) return;
   execFileSync(process.execPath, ['--import', 'tsx', 'test/e2e/prepare.ts', 'reset'], {
     cwd: fileURLToPath(new URL('../../api/', import.meta.url)),
-    env: { ...process.env, DATABASE_URL: resolveE2eDatabaseUrl() },
+    env: isolatedEnv({ DATABASE_URL: resolveE2eDatabaseUrl() }),
     stdio: 'pipe',
   });
 }

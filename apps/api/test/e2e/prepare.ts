@@ -6,18 +6,21 @@
  *
  * DATABASE_URL must point at a database whose name ends in `_e2e_test`.
  */
+import 'dotenv/config';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { assertIsolatedEnv, assertTestDatabaseUrl } from '../isolation';
 
 const apiDir = fileURLToPath(new URL('../..', import.meta.url));
 const mode = process.argv[2];
 const url = process.env.DATABASE_URL;
 
 if (mode !== 'setup' && mode !== 'reset') throw new Error('Usage: prepare.ts <setup|reset>');
-if (!url || !new URL(url).pathname.endsWith('_e2e_test')) {
-  throw new Error('DATABASE_URL must point at a *_e2e_test database');
-}
+if (!url) throw new Error('DATABASE_URL must point at a *_e2e_test database');
+assertTestDatabaseUrl(url, '_e2e_test');
+// Proof, inside a service process, that loading `dotenv` brought in no real setting
+assertIsolatedEnv(process.env);
 
 function run(command: string, env: Record<string, string> = {}) {
   try {

@@ -14,7 +14,9 @@ export const TEST_CHAIN = {
   /** Account #5: holds no role on the registry (used to prove unauthorised transactions are refused). */
   outsiderKey: '0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba',
   issuerManagerAddress: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
-  /** Account #3 (address only): ATTESTER_ROLE on registry v2 (co-signs institution-wallet issuance). */
+  /** Account #3: the registry's attester key in tests. */
+  attesterKey: '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6',
+  /** Account #3: ATTESTER_ROLE on registry v2 (co-signs institution-wallet issuance). */
   attesterAddress: '0x90F79bf6EB2c4f870365E785982E1f101E93b906',
   /** First contract deployed by the admin account (nonce 0) on a fresh Hardhat node. */
   registryAddress: '0x5FbDB2315678afecb367f032d93F642f64180aa3',

@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ContractFactory, JsonRpcProvider, Wallet } from 'ethers';
+import { assertLocalNode } from './isolation';
 import { TEST_CHAIN } from './chain';
 
 export const contractsDir = fileURLToPath(new URL('../../../packages/contracts', import.meta.url));
@@ -41,6 +42,7 @@ async function deploy(
   name: string,
   args: (wallets: { admin: string; issuer: string }) => string[],
 ) {
+  await assertLocalNode(rpcUrl);
   ensureRegistryArtifact();
   const provider = new JsonRpcProvider(rpcUrl, TEST_CHAIN.chainId, { staticNetwork: true });
   try {

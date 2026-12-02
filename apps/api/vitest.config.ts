@@ -1,6 +1,11 @@
 import { defineConfig } from 'vitest/config';
 import { TEST_CHAIN } from './test/chain.ts';
+import { scrubProcessEnv } from './test/isolation.ts';
 import { resolveTestDatabaseUrl } from './test/testDb.ts';
+
+// Shell and `.env` settings never reach a test: only the database URL is derived from them
+const databaseUrl = resolveTestDatabaseUrl();
+scrubProcessEnv();
 
 export default defineConfig({
   test: {
@@ -13,9 +18,9 @@ export default defineConfig({
     hookTimeout: 120_000,
     env: {
       NODE_ENV: 'test',
-      // A developer's .env must never switch tests to real email
+      // Never real email
       MAIL_TRANSPORT: 'console',
-      DATABASE_URL: resolveTestDatabaseUrl(),
+      DATABASE_URL: databaseUrl,
       // A second, HTTPS origin stands in for an authorised dev tunnel
       WEB_ORIGIN: 'http://localhost:5173,https://dev-tunnel.example.test',
       APP_URL: 'http://localhost:5173',
@@ -30,11 +35,11 @@ export default defineConfig({
       CHAIN_TX_TIMEOUT_SECONDS: '30',
       CHAIN_BATCH_SIZE: '50',
       WALLET_SIGNING_ENABLED: 'true',
-      // Pinned so a developer's local .env (Demo Mode on, sandbox keys) can never change test behaviour
+      // Pinned so tests never depend on a developer's settings
       DEMO_MODE_ENABLED: 'false',
       DEMO_AUTO_AUTHORIZE_WALLETS: 'false',
       DEMO_AUTHORIZER_PRIVATE_KEY: '',
-      // The developer's .env may hold a real sandbox registry; tests configure their own
+      // No sandbox registry unless a test configures its own
       SANDBOX_CHAIN_ID: '',
       SANDBOX_RPC_URL: '',
       SANDBOX_REGISTRY_ADDRESS: '',
@@ -42,7 +47,7 @@ export default defineConfig({
       SANDBOX_ISSUER_PRIVATE_KEY: '',
       SANDBOX_ATTESTER_PRIVATE_KEY: '',
       // Hardhat account #3 (public development key): the registry's ATTESTER_ROLE holder in tests
-      ATTESTER_PRIVATE_KEY: '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6',
+      ATTESTER_PRIVATE_KEY: TEST_CHAIN.attesterKey,
       // Fixed test-only key so tests can assert exact verifier IP hashes
       VERIFICATION_IP_HMAC_SECRET: 'test-only-verification-ip-hmac-key-0123456789',
     },

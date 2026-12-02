@@ -465,9 +465,15 @@ Live: https://certichain-three.vercel.app (Vercel), https://certichain-api-y36t.
 
 ## MetaMask compatibility and frontend privacy fixes (2 Dec 2026, approved for deployment)
 
-- Pre-commit E2E on the isolated stack, developer `.env` not loaded: wallet sign-in, password workflow, certificate and bulk anchoring 11/11; cross-engine wallet suite 25/25 (simulated wallets). No E2E covers wallet-signed anchoring (unit tests only). Note: `e2e/stack.ts` still lets the API read `apps/api/.env`; set `E2E_DATABASE_URL` and `DOTENV_CONFIG_PATH` to a missing file when that file holds real chain settings.
+- Pre-commit E2E on the isolated stack, developer `.env` not loaded: wallet sign-in, password workflow, certificate and bulk anchoring 11/11; cross-engine wallet suite 25/25 (simulated wallets). No E2E covers wallet-signed anchoring (unit tests only). The `e2e/stack.ts` `.env` leak noted here is fixed (see "Test environment isolation").
 
 - Wallet state: `useMetaMask.ensureConnection` checks `eth_accounts`; `sign`/`sendTx` refuse unpermitted or changed accounts; 4100/4900/`disconnect` clear state; one pending signature per provider; double-click guard. New tests: `wallet-state.test.tsx`.
 - Privacy: `lib/chain.ts` names each `VITE_*` variable, so host Git metadata no longer reaches the bundle (verified with a sentinel build). The live site still carries it until redeployed.
 - CSP: trialled locally only, not added to `vercel.json`. Blockaid warning: unresolved (false-positive report is a user action).
 - Results: web 240/240, typecheck, lint, build, secret audit pass. `format:check` fails only on 3 committed Ignition files under `deployments/production-bsc-testnet/`.
+
+## Test environment isolation (2 Dec 2026, done)
+
+- Safeguards: `apps/api/test/isolation.ts`; E2E service settings: `apps/web/e2e/env.ts`. Test processes get OS variables plus pinned values only, `dotenv` points at a missing file, and only `TEST_DATABASE_URL`/`DATABASE_URL` are parsed from `apps/api/.env` to derive `*_test`/`*_e2e_test`.
+- Fail closed: local database host and suffix, local http RPC, chain 31337, Hardhat node check before deploys, Hardhat public keys only, no SMTP. Regression tests: `test/isolation.test.ts` (12).
+- Results: API 432/432, E2E 104/104 (no wrapper), contracts 76/76, typecheck, lint, prettier (api, web/e2e, docs), secret audit pass. Web unit and cross-engine suites not rerun.
