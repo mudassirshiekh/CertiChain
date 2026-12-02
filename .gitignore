@@ -49,3 +49,6 @@ packages/contracts/ignition/parameters/*.json
 *.key
 .env*.local
 !.env.example
+
+# Production-role testnet wallets (private keys). Never commit.
+.production-wallets.local.json

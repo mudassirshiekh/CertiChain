@@ -17,7 +17,12 @@
     "export-abi": "hardhat build && node scripts/export-abi.ts",
     "sandbox:params": "node scripts/sandbox.mjs params",
     "sandbox:preflight": "node scripts/sandbox.mjs preflight",
-    "sandbox:fund": "node scripts/sandbox.mjs fund"
+    "sandbox:fund": "node scripts/sandbox.mjs fund",
+    "prod:wallets": "node scripts/production.mjs generate",
+    "prod:params": "node scripts/production.mjs params",
+    "prod:preflight": "node scripts/production.mjs preflight",
+    "prod:simulate": "node scripts/production.mjs simulate",
+    "deploy:bsc-testnet-production": "node scripts/production.mjs deploy"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.6.1"

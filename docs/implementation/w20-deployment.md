@@ -233,3 +233,99 @@ No change to the schema, migrations, contracts, PDFs, fingerprints, routes, role
 3. Create the accounts in section 5. Send me nothing secret; paste secrets into the Render and Vercel dashboards yourself.
 4. Choose the SMTP provider and the sender address.
 5. After step 1-4: I run `vercel-config.mjs set <render url>`, you create the Render Blueprint from `render.yaml` and the Vercel project with the settings in section 4, set `APP_URL`/`WEB_ORIGIN` to the Vercel production URL, and I run a post-deploy checklist (health shows `email: smtp` and chain reachable, sign-up and email confirmation, wallet sign-in on chain 97, issue and anchor a demo certificate, public verification and QR on a phone, deep-link refresh).
+
+## 17. W20.3: BSC Testnet production-role registry preparation (2 Dec 2026)
+
+Prepared only. **No transaction was broadcast**, the sandbox registry, wallets, certificates and records were not touched (read-only balance queries only), no database was changed.
+
+### 17.1 What was prepared
+
+- [packages/contracts/scripts/production.mjs](../../packages/contracts/scripts/production.mjs), mirroring the sandbox helper. Commands (from `packages/contracts`): `npm run prod:wallets` (generate), `prod:params`, `prod:preflight` (read-only), `prod:simulate`, `deploy:bsc-testnet-production` (refuses without `--i-approve-broadcast`; checked).
+- Wallets generated locally in `.production-wallets.local.json` at the repo root (**git-ignored**, keys never printed, `git check-ignore` confirmed; the secret audit still passes). They are random, not Hardhat development wallets, and not any sandbox wallet (checked).
+- Deployment uses the existing `CertiChainRegistryV2` Ignition module with deployment id `production-bsc-testnet` (a record folder is created next to `sandbox-bsc-testnet`; public data only). `.gitignore` also covers `bscTestnet.json` (parameters).
+- Local simulation: the real module deployed successfully on Hardhat's in-process network with throwaway addresses; the 76 contract tests already cover the role model (constructor refuses a relayer that is also admin or manager).
+
+### 17.2 Gas (read from the live BSC Testnet RPC, 0.1 gwei)
+
+Deployment: about 2.11 million gas = **0.00021 tBNB**. The constructor assigns all four roles, so there are **no extra role-configuration transactions**. Costs are small; the funding below is mostly headroom.
+
+### 17.3 Wallets and funding (public addresses only)
+
+| Role             | Address                                      | Purpose                                                                                        | Balance | Fund with                        |
+| ---------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------- | -------------------------------- |
+| admin (deployer) | `0xBa22d467Ba31E6a0BcB70706E7e80C0359cC57f9` | Deploys; `DEFAULT_ADMIN_ROLE`. Key stays on this PC only.                                      | 0       | **0.006 tBNB** (fee x2 + margin) |
+| relayer          | `0x5aa5C53fbC6FBA985B733888147D0Fb4cebFf0B4` | `RELAYER_ROLE`; API hot wallet that pays anchoring gas (cloud secret `ISSUER_PRIVATE_KEY`).    | 0       | **0.03 tBNB**                    |
+| attester         | `0xbA9537737269C8695397AcDa445Fe06020f835f9` | `ATTESTER_ROLE`; signs only, never sends (cloud secret `ATTESTER_PRIVATE_KEY`).                | 0       | none                             |
+| manager (yours)  | **not set: your MetaMask test wallet**       | `ISSUER_MANAGER_ROLE`; you approve institution wallets in MetaMask. The server never holds it. | n/a     | 0.01 tBNB if it has less         |
+
+Total from the faucet: about **0.046 tBNB**.
+
+### 17.4 Are the existing testnet funds enough?
+
+Existing sandbox balances (read-only): admin 0.0298, relayer 0.0300, manager 0.0300, attester 0 tBNB. They cover the sandbox's own needs and are **not** needed for production. The sandbox admin could technically lend 0.006 tBNB for the deployment, but I recommend the free faucet instead: it needs no transaction from the sandbox wallets and keeps the sandbox untouched. (If the faucet is unavailable, moving 0.006 from the sandbox admin leaves it 0.0238, still enough for its role.)
+
+### 17.5 Cloud environment checklist for the registry
+
+| Variable                                    | Source after deployment                                            |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| `REGISTRY_ADDRESS`, `REGISTRY_DEPLOY_BLOCK` | new registry address and its block (from the deployment record)    |
+| `ISSUER_PRIVATE_KEY`                        | relayer key from `.production-wallets.local.json` (paste yourself) |
+| `ATTESTER_PRIVATE_KEY`                      | attester key from the same file (paste yourself)                   |
+| `CHAIN_ID`, `CHAIN_RPC_URL`, `LOGS_RPC_URL` | `97`, public BSC Testnet RPC, a log-capable RPC                    |
+| `SANDBOX_*`, `DEMO_AUTHORIZER_PRIVATE_KEY`  | unchanged: existing sandbox registry `0x51e3...6a64` and its keys  |
+| `VITE_CHAIN_ID`, `VITE_CHAIN_RPC_URL`       | `97`, public RPC                                                   |
+| `VITE_REGISTRY_ADDRESS`                     | new production registry                                            |
+| `VITE_EXTRA_REGISTRIES`                     | JSON with the sandbox registry                                     |
+
+The complete list of all other variables is in section 6. The startup isolation check will confirm that no sandbox key holds a role on the new registry. Admin and manager keys are never given to the server.
+
+### 17.6 Email: Brevo (free SMTP relay) option
+
+- Eligibility: Brevo's current free plan advertises an SMTP relay with **300 emails/day and no credit card** ([Brevo free SMTP](https://www.brevo.com/free-smtp-server)). Plenty for a supervisor demo (verification, reset and claim emails).
+- Hosting compatibility: CertiChain's built-in client speaks SMTP with STARTTLS (587) or implicit TLS (465), which a **paid** Render instance allows (free Render blocks them). No code change is needed.
+- Settings (from Brevo's usual SMTP setup; confirm in your Brevo dashboard, SMTP & API page, because I could not confirm them in this session): `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_REQUIRE_TLS=true`, `SMTP_USER=<your Brevo SMTP login>`, `SMTP_PASSWORD=<an SMTP key you create in Brevo>` (not your account password), `MAIL_FROM="CertiChain <your verified sender>"`, `MAIL_TRANSPORT=smtp`.
+- You do: create the account, verify one sender address (Brevo only sends from verified senders), create the SMTP key, and paste the values into Render. I will not see them. Authenticating a domain (SPF/DKIM/DMARC) is optional but improves inbox placement.
+
+### 17.7 Next action (needs you)
+
+1. Send me the **public address of your MetaMask test wallet** (the manager).
+2. Fund the three addresses above from the BNB Chain testnet faucet (admin 0.006, relayer 0.03, and your manager wallet if under 0.01).
+3. Tell me when done. I then run `prod:preflight` (read-only), `prod:params`, and, **only after you say "deploy"**, `deploy:bsc-testnet-production -- --i-approve-broadcast` (one transaction, about 0.0002 tBNB), then record the address and block in this document and the checklist.
+
+### 17.8 Funding executed (approved, 2 Dec 2026): READY TO DEPLOY
+
+Faucets were unavailable, so three plain transfers on chain 97 were made from sandbox wallets (addresses, balances, chain id and absence of pending transactions revalidated first; sequential, each receipt confirmed; fee 0.0000021 tBNB each). No role, registry or certificate record changed.
+
+| From                            | To                                 | Amount | Tx (BscScan Testnet)                                                                                                   |
+| ------------------------------- | ---------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| sandbox admin `0x2ff3...Da7`    | production admin `0xBa22...57f9`   | 0.006  | [0x28a67a55...2f89](https://testnet.bscscan.com/tx/0x28a67a5525ee2445d5b407043ab179c1269cc4ac2d9f83be2fe1a5858b9f2f89) |
+| sandbox relayer `0xd61a...0CA7` | production relayer `0x5aa5...f0B4` | 0.015  | [0x6eb19290...e41b](https://testnet.bscscan.com/tx/0x6eb192903047efdbc9814ed3b272ed2c708bdf452a811dd18c77c49befbce41b) |
+| sandbox manager `0x5DF2...79C7` | production relayer `0x5aa5...f0B4` | 0.015  | [0x526136ab...9f95](https://testnet.bscscan.com/tx/0x526136ab922a7e6ef603b068e61009376c76864a0008fb02d8778474c4c19f95) |
+
+Balances now: production admin 0.006, relayer 0.030, attester 0, manager (MetaMask) 0.0094. Sandbox reserves: admin 0.02378, relayer 0.01500, manager 0.01499, attester 0 (about 1,000 anchorings or approvals each; sufficient). Preflight: all checks pass, nothing sent. **READY TO DEPLOY**, awaiting separate explicit approval.
+
+### 17.9 Production-role registry DEPLOYED (approved, 2 Dec 2026)
+
+| Item                | Value                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Registry (chain 97) | [`0x6608CB3bee68cEc5dC21A04A5eAf89f3d90AFe42`](https://testnet.bscscan.com/address/0x6608CB3bee68cEc5dC21A04A5eAf89f3d90AFe42) |
+| Deployment tx       | [`0x66e3d533...66e9c3`](https://testnet.bscscan.com/tx/0x66e3d533e7a49946859eb6295c71b9a8a6d11b454b705b92cd445a49ff66e9c3)     |
+| Block / gas / fee   | 146071233 / 2,091,185 gas / 0.0002091185 tBNB (status success)                                                                 |
+| Deployment id       | `production-bsc-testnet` (record in `ignition/deployments/`, public data only)                                                 |
+| Sandbox registry    | `0x51e3118aD088fd65FC8C43312D93552866D56a64`, unchanged and distinct                                                           |
+
+Verified read-only: contract code present (8,745 bytes); each of the four roles is held by exactly its intended wallet (admin `0xBa22...57f9`, relayer `0x5aa5...f0B4`, manager `0x76a8...4599`, attester `0xbA95...35f9`) and by no other production wallet; none of these wallets holds any role on the sandbox registry. The sandbox registry's code and its four certificates are unchanged (verdicts below). Only one transaction was sent (the deployment).
+
+Note: the first deployment attempt failed Ignition validation before any transaction (the generic module defaults roles to extra deployer accounts). A dedicated module `CertiChainRegistryV2Production.ts` (no defaults, same contract and constructor, like the sandbox module) is now used by `production.mjs`.
+
+Local configuration (git-ignored files; backups `apps/api/.env.bak-w20`, `apps/web/.env.local.bak-w20` hold the previous 31337 setup): API `CHAIN_ID=97`, official testnet RPC, `REGISTRY_ADDRESS`, `REGISTRY_DEPLOY_BLOCK=146071233`, relayer and attester keys from `.production-wallets.local.json` (never printed); sandbox variables unchanged; web `VITE_CHAIN_ID/RPC/REGISTRY` set. Dev services restarted: `/api/health` = ok, chain 97, registry `0x6608...Fe42`, `reachable: true`, no isolation errors. Side effect: the 7 dev-database certificates recorded on the local chain 31337 can no longer be routed while the API points at chain 97 (restore the `.bak-w20` files to work with them again).
+
+Read-only verification of existing sandbox certificates (employer-portal path, official RPC): CC-5P33-62YH-3CNS-R2NH = **REVOKED**; CC-APNP-CXGS-9GUB-HS6V, CC-FNCS-ZX88-X3Y6-E22Z, CC-EXWC-Q9WY-Q4ZK-APT9 = **DEMO** (registered, never "valid").
+
+### 17.10 Cloud environment configuration (no secret values)
+
+Public values to enter (from this deployment): `CHAIN_ID=97`, `REGISTRY_ADDRESS=0x6608CB3bee68cEc5dC21A04A5eAf89f3d90AFe42`, `REGISTRY_DEPLOY_BLOCK=146071233`, `SANDBOX_CHAIN_ID=97`, `SANDBOX_REGISTRY_ADDRESS=0x51e3118aD088fd65FC8C43312D93552866D56a64`, `SANDBOX_REGISTRY_DEPLOY_BLOCK` (from the sandbox journal), `CHAIN_RPC_URL`/`SANDBOX_RPC_URL=https://data-seed-prebsc-1-s1.bnbchain.org:8545`, `VITE_CHAIN_ID=97`, `VITE_REGISTRY_ADDRESS=0x6608...Fe42`, `VITE_EXTRA_REGISTRIES=[{"chainId":97,"rpcUrl":"<public RPC>","registryAddress":"0x51e3...6a64"}]`.
+
+Secrets you paste yourself (Render, never into git or chat): `ISSUER_PRIVATE_KEY` (production relayer), `ATTESTER_PRIVATE_KEY` (production attester), `SANDBOX_ISSUER_PRIVATE_KEY`, `SANDBOX_ATTESTER_PRIVATE_KEY`, `DEMO_AUTHORIZER_PRIVATE_KEY` (sandbox keys from `.sandbox-wallets.local.json`), `VERIFICATION_IP_HMAC_SECRET`, `SEED_ADMIN_PASSWORD`, `SMTP_USER`, `SMTP_PASSWORD`. Never given to any server: production admin key and your MetaMask manager wallet. All other variables: section 6.
+
+Remaining blockers: Render, Vercel and Brevo accounts and credentials; final public domain; real SMTP delivery proof; fee backfill `--apply` still not run; the new production registry has no certificates yet (issue demo ones after deploy); changes are uncommitted.
