@@ -67,10 +67,7 @@ export function useSignJob(refresh: () => Promise<unknown>) {
     const stale = () => id !== run.current;
     try {
       setPhase('connecting');
-      const connection =
-        wallet.status === 'connected' && wallet.address && wallet.chainId !== null
-          ? { address: wallet.address, chainId: wallet.chainId }
-          : await wallet.connect();
+      const connection = await wallet.ensureConnection();
       if (stale()) return 'failed';
       setPhase('preparing');
       const prepared = await prepareSigning(jobId, connection.address);

@@ -3,6 +3,7 @@ import { connectWithMetaMaskMobile } from '@/lib/metamaskConnect';
 import {
   discoverWallets,
   getChainId,
+  getPermittedAccounts,
   isMetaMaskRdns,
   listenForWallets,
   requestAccount,
@@ -20,7 +21,7 @@ export type WalletStatus =
 
 /**
  * MetaMask connection state for one screen. Connecting is always an explicit user action;
- * the hook then follows MetaMask's account and network changes.
+ * the hook then follows MetaMask's account, network and disconnect events.
  */
 export function useMetaMask() {
   const [provider, setProviderState] = useState<Eip1193Provider | null>(null);
@@ -42,6 +43,30 @@ export function useMetaMask() {
   const [chainId, setChainId] = useState<number | null>(null);
   const [others, setOthers] = useState<string[]>([]);
   const connected = useRef(false);
+  // Providers with a signature prompt that has not been answered yet
+  const signing = useRef(new WeakSet<Eip1193Provider>());
+
+  /** Forgets the cached account, so the next user action asks MetaMask for access again. */
+  const reset = useCallback(() => {
+    connected.current = false;
+    setAddress(null);
+    setChainId(null);
+    setStatus(providerRef.current ? 'disconnected' : 'unavailable');
+  }, []);
+
+  /** Runs a wallet call; losing access or the connection invalidates the cached state. */
+  const guarded = useCallback(
+    async <T>(operation: () => Promise<T>): Promise<T> => {
+      try {
+        return await operation();
+      } catch (err) {
+        const error = toWalletError(err);
+        if (error.code === 'NO_ACCOUNT' || error.code === 'DISCONNECTED') reset();
+        throw error;
+      }
+    },
+    [reset],
+  );
 
   useEffect(() => {
     let active = true;
@@ -69,26 +94,26 @@ export function useMetaMask() {
     const onAccounts = (...args: unknown[]) => {
       if (!connected.current) return;
       const next = (args[0] as string[] | undefined)?.[0];
-      if (next) {
-        setAddress(next.toLowerCase());
-      } else {
-        // The user disconnected this site in MetaMask
-        connected.current = false;
-        setAddress(null);
-        setChainId(null);
-        setStatus('disconnected');
-      }
+      // An empty list: the user removed this site's access in MetaMask, or locked the wallet
+      if (next) setAddress(next.toLowerCase());
+      else reset();
     };
     const onChain = (...args: unknown[]) => {
-      if (connected.current) setChainId(parseInt(String(args[0]), 16));
+      const next = parseInt(String(args[0]), 16);
+      if (connected.current && Number.isFinite(next)) setChainId(next);
+    };
+    const onDisconnect = () => {
+      if (connected.current) reset();
     };
     provider.on?.('accountsChanged', onAccounts);
     provider.on?.('chainChanged', onChain);
+    provider.on?.('disconnect', onDisconnect);
     return () => {
       provider.removeListener?.('accountsChanged', onAccounts);
       provider.removeListener?.('chainChanged', onChain);
+      provider.removeListener?.('disconnect', onDisconnect);
     };
-  }, [provider]);
+  }, [provider, reset]);
 
   const requireProvider = useCallback(() => {
     const current = providerRef.current;
@@ -98,23 +123,48 @@ export function useMetaMask() {
     return current;
   }, []);
 
-  const connectWith = useCallback(async (p: Eip1193Provider) => {
-    setStatus('connecting');
-    try {
-      const account = await requestAccount(p);
-      const chain = await getChainId(p);
-      connected.current = true;
-      setAddress(account);
-      setChainId(chain);
-      setStatus('connected');
-      return { address: account, chainId: chain };
-    } catch (err) {
-      setStatus(connected.current ? 'connected' : 'disconnected');
-      throw toWalletError(err);
-    }
-  }, []);
+  const connectWith = useCallback(
+    async (p: Eip1193Provider) => {
+      setStatus('connecting');
+      try {
+        const account = await requestAccount(p);
+        const chain = await getChainId(p);
+        connected.current = true;
+        setAddress(account);
+        setChainId(chain);
+        setStatus('connected');
+        return { address: account, chainId: chain };
+      } catch (err) {
+        const error = toWalletError(err);
+        if (error.code === 'NO_ACCOUNT') reset();
+        else setStatus(connected.current ? 'connected' : 'disconnected');
+        throw error;
+      }
+    },
+    [reset],
+  );
 
   const connect = useCallback(() => connectWith(requireProvider()), [connectWith, requireProvider]);
+
+  /**
+   * Call from a user action before using the wallet. A cached connection is checked with
+   * `eth_accounts`; MetaMask is asked for access (`eth_requestAccounts`) only when there is none.
+   */
+  const ensureConnection = useCallback(async () => {
+    const p = requireProvider();
+    if (!connected.current) return connectWith(p);
+    const current = await guarded(async () => {
+      const [account] = await getPermittedAccounts(p);
+      return account ? { address: account, chainId: await getChainId(p) } : null;
+    });
+    if (!current) {
+      reset();
+      return connectWith(p);
+    }
+    setAddress(current.address);
+    setChainId(current.chainId);
+    return current;
+  }, [connectWith, guarded, requireProvider, reset]);
 
   /** Browsers without the extension (Safari, phones): MetaMask Connect (app deep link or QR code). */
   const connectMobile = useCallback(
@@ -136,33 +186,71 @@ export function useMetaMask() {
 
   /** Forgets the account in this app (and asks MetaMask to drop the site's access). */
   const disconnect = useCallback(async () => {
-    connected.current = false;
-    setAddress(null);
-    setChainId(null);
-    setStatus(provider ? 'disconnected' : 'unavailable');
+    reset();
     if (provider) await revokeAccountAccess(provider);
-  }, [provider]);
+  }, [provider, reset]);
 
   const switchNetwork = useCallback(
     async (target: number) => {
       const p = requireProvider();
-      await switchChain(p, target);
-      const chain = await getChainId(p);
+      const chain = await guarded(async () => {
+        await switchChain(p, target);
+        return getChainId(p);
+      });
       setChainId(chain);
       return chain;
     },
-    [requireProvider],
+    [guarded, requireProvider],
   );
 
+  /** Refuses to prompt for an account the site may not (or may no longer) use. */
+  const assertPermitted = useCallback(async (p: Eip1193Provider, account: string) => {
+    const accounts = await getPermittedAccounts(p);
+    if (accounts.includes(account.toLowerCase())) return;
+    if (!accounts[0]) {
+      throw new WalletError(
+        'NO_ACCOUNT',
+        'MetaMask has not given this site access to your account. Connect again.',
+      );
+    }
+    setAddress(accounts[0]);
+    throw new WalletError(
+      'ACCOUNT_CHANGED',
+      'The MetaMask account changed. Try again to continue with the current account.',
+    );
+  }, []);
+
   const sign = useCallback(
-    (account: string, message: string) => signMessage(requireProvider(), account, message),
-    [requireProvider],
+    async (account: string, message: string) => {
+      const p = requireProvider();
+      if (signing.current.has(p)) {
+        throw new WalletError(
+          'PENDING',
+          'A signature request is already waiting. Open MetaMask to sign or reject it, or reload this page.',
+        );
+      }
+      signing.current.add(p);
+      try {
+        return await guarded(async () => {
+          await assertPermitted(p, account);
+          return signMessage(p, account, message);
+        });
+      } finally {
+        signing.current.delete(p);
+      }
+    },
+    [assertPermitted, guarded, requireProvider],
   );
 
   const sendTx = useCallback(
-    (account: string, tx: { to: string; data: string; gasLimit?: string }) =>
-      sendTransaction(requireProvider(), account, tx),
-    [requireProvider],
+    (account: string, tx: { to: string; data: string; gasLimit?: string }) => {
+      const p = requireProvider();
+      return guarded(async () => {
+        await assertPermitted(p, account);
+        return sendTransaction(p, account, tx);
+      });
+    },
+    [assertPermitted, guarded, requireProvider],
   );
 
   return {
@@ -171,6 +259,7 @@ export function useMetaMask() {
     chainId,
     otherWallets: others,
     connect,
+    ensureConnection,
     connectMobile,
     disconnect,
     switchNetwork,

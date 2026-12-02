@@ -462,3 +462,12 @@ Prepared only; no transaction, no sandbox or database change. `packages/contract
 ## W20 final: deployment complete and accepted (2 Dec 2026)
 
 Live: https://certichain-three.vercel.app (Vercel), https://certichain-api-y36t.onrender.com (Render), repo https://github.com/mudassirshiekh/CertiChain. Hosted acceptance PASSED: admin auth, institution registration + Demo approval, Brevo SMTP + email verification, MetaMask linking, server-signed sandbox issuance, real BSC Testnet tx (BscScan confirmed), Proof Explorer, PDF/QR/public verification. Sharing: 13 unit + 8 isolated E2E + 1 LinkedIn test pass (simulated; external sites blocked). NOT tested: real LinkedIn/WhatsApp posting, mobile native share sheet, hosted non-demo sharing. Limits: Render cold starts, free DB expires 1 Jan 2027, testnet only. README rewritten; details in w20-deployment.md section 18. Documentation changes not yet committed.
+
+## MetaMask compatibility and frontend privacy fixes (2 Dec 2026, approved for deployment)
+
+- Pre-commit E2E on the isolated stack, developer `.env` not loaded: wallet sign-in, password workflow, certificate and bulk anchoring 11/11; cross-engine wallet suite 25/25 (simulated wallets). No E2E covers wallet-signed anchoring (unit tests only). Note: `e2e/stack.ts` still lets the API read `apps/api/.env`; set `E2E_DATABASE_URL` and `DOTENV_CONFIG_PATH` to a missing file when that file holds real chain settings.
+
+- Wallet state: `useMetaMask.ensureConnection` checks `eth_accounts`; `sign`/`sendTx` refuse unpermitted or changed accounts; 4100/4900/`disconnect` clear state; one pending signature per provider; double-click guard. New tests: `wallet-state.test.tsx`.
+- Privacy: `lib/chain.ts` names each `VITE_*` variable, so host Git metadata no longer reaches the bundle (verified with a sentinel build). The live site still carries it until redeployed.
+- CSP: trialled locally only, not added to `vercel.json`. Blockaid warning: unresolved (false-positive report is a user action).
+- Results: web 240/240, typecheck, lint, build, secret audit pass. `format:check` fails only on 3 committed Ignition files under `deployments/production-bsc-testnet/`.

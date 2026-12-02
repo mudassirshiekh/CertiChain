@@ -48,6 +48,7 @@ function installMetaMask(options: FakeOptions = {}) {
       const first = (params as Record<string, string>[] | undefined)?.[0];
       switch (method) {
         case 'eth_requestAccounts':
+        case 'eth_accounts':
           return [ADDRESS];
         case 'eth_chainId':
           return `0x${chainId.toString(16)}`;
@@ -195,7 +196,12 @@ describe('MetaMask sign-in', () => {
       },
     ]);
     const methods = calls.map((c) => c.method);
-    expect(methods).toEqual(['eth_requestAccounts', 'eth_chainId', 'personal_sign']);
+    expect(methods).toEqual([
+      'eth_requestAccounts',
+      'eth_chainId',
+      'eth_accounts',
+      'personal_sign',
+    ]);
     expect(methods).not.toContain('eth_sendTransaction');
   });
 

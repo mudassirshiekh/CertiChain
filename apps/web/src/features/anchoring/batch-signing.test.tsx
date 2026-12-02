@@ -20,7 +20,7 @@ function provider(rejectOn: number[] = []) {
   const p = {
     isMetaMask: true,
     async request({ method, params }: { method: string; params?: unknown }) {
-      if (method === 'eth_requestAccounts') return [WALLET];
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [WALLET];
       if (method === 'eth_chainId') return '0x7a69';
       if (method === 'eth_sendTransaction') {
         const tx = (params as { gas?: string; data: string }[])[0]!;

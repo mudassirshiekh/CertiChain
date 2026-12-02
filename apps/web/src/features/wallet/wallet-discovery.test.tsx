@@ -32,7 +32,7 @@ function makeProvider(address: string, flags: Flags = {}) {
     ...flags,
     async request({ method }: { method: string }) {
       calls.push(method);
-      if (method === 'eth_requestAccounts') return [address];
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [address];
       if (method === 'eth_chainId') return '0x61';
       if (method === 'personal_sign') return SIGNATURE;
       return null;
@@ -178,7 +178,12 @@ describe('sign-in with several wallets installed (simulated)', () => {
     await user.click(await screen.findByRole('button', { name: 'Sign in with MetaMask' }));
     expect(await screen.findByRole('heading', { name: 'Certificates' })).toBeInTheDocument();
 
-    expect(metamask.calls).toEqual(['eth_requestAccounts', 'eth_chainId', 'personal_sign']);
+    expect(metamask.calls).toEqual([
+      'eth_requestAccounts',
+      'eth_chainId',
+      'eth_accounts',
+      'personal_sign',
+    ]);
     expect(phantom.calls).toEqual([]); // Phantom is never asked for anything
     expect(challenges).toEqual([{ address: MM_ADDRESS, chainId: 97, purpose: 'LOGIN' }]);
   });

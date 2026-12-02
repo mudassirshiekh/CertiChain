@@ -25,7 +25,7 @@ function provider(options: { reject?: boolean; chain?: number } = {}) {
     isMetaMask: true,
     async request({ method, params }: { method: string; params?: unknown }) {
       calls.push({ method, params });
-      if (method === 'eth_requestAccounts') return [WALLET];
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [WALLET];
       if (method === 'eth_chainId') return `0x${chain.toString(16)}`;
       if (method === 'wallet_switchEthereumChain') {
         chain = parseInt((params as { chainId: string }[])[0]!.chainId, 16);

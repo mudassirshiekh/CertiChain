@@ -26,8 +26,21 @@ export interface OnchainRecord {
   revokedAt: Date | null;
 }
 
+/**
+ * Each variable is named on purpose. Passing `import.meta.env` as an object would copy every
+ * build-time `VITE_*` value (including a host's Git metadata) into the public bundle.
+ */
+function buildEnv(): Record<string, string | undefined> {
+  return {
+    VITE_CHAIN_ID: import.meta.env.VITE_CHAIN_ID,
+    VITE_CHAIN_RPC_URL: import.meta.env.VITE_CHAIN_RPC_URL,
+    VITE_REGISTRY_ADDRESS: import.meta.env.VITE_REGISTRY_ADDRESS,
+    VITE_EXTRA_REGISTRIES: import.meta.env.VITE_EXTRA_REGISTRIES,
+  };
+}
+
 export function chainSettings(
-  env: Record<string, string | undefined> = import.meta.env,
+  env: Record<string, string | undefined> = buildEnv(),
 ): ChainSettings | null {
   // Defaults to Sepolia when unset (backward compatible); set VITE_CHAIN_ID=97 for BSC Testnet
   const chainId = Number(env.VITE_CHAIN_ID || SEPOLIA_CHAIN_ID);
@@ -44,7 +57,7 @@ export function chainSettings(
  * here, so a compromised API cannot point a verifier at a registry of its choosing.
  */
 export function chainRegistries(
-  env: Record<string, string | undefined> = import.meta.env,
+  env: Record<string, string | undefined> = buildEnv(),
 ): ChainSettings[] {
   const list: ChainSettings[] = [];
   const main = chainSettings(env);

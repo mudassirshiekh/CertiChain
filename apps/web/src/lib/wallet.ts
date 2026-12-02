@@ -23,6 +23,7 @@ export type WalletErrorCode =
   | 'REJECTED'
   | 'PENDING'
   | 'NO_ACCOUNT'
+  | 'ACCOUNT_CHANGED'
   | 'UNSUPPORTED_CHAIN'
   | 'DISCONNECTED'
   | 'PROVIDER';
@@ -227,6 +228,15 @@ export async function requestAccount(provider: Eip1193Provider): Promise<string>
   const account = accounts?.[0];
   if (!account) throw new WalletError('NO_ACCOUNT', 'No MetaMask account was selected.');
   return account.toLowerCase();
+}
+
+/**
+ * The accounts this site may use right now (lower-case). Never opens a MetaMask prompt: an empty
+ * list means access was never granted, was removed, or the wallet is locked.
+ */
+export async function getPermittedAccounts(provider: Eip1193Provider): Promise<string[]> {
+  const accounts = await call<string[]>(provider, 'eth_accounts');
+  return Array.isArray(accounts) ? accounts.map((a) => a.toLowerCase()) : [];
 }
 
 export async function getChainId(provider: Eip1193Provider): Promise<number> {

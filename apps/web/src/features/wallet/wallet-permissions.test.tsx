@@ -168,7 +168,7 @@ function makeManager() {
     isMetaMask: true,
     async request({ method, params }: { method: string; params?: unknown }) {
       calls.push({ method, params });
-      if (method === 'eth_requestAccounts') return [MANAGER];
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [MANAGER];
       if (method === 'eth_chainId') return '0x7a69';
       if (method === 'eth_sendTransaction') return TX_HASH;
       return null;

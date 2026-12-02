@@ -24,7 +24,7 @@ function makeProvider(address: string, holdSignature = false) {
     isMetaMask: true,
     async request({ method }: { method: string }) {
       calls.push(method);
-      if (method === 'eth_requestAccounts') return [address];
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [address];
       if (method === 'eth_chainId') return '0x61';
       if (method === 'personal_sign') {
         if (holdSignature) await new Promise<void>((resolve) => (release = resolve));

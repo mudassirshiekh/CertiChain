@@ -53,6 +53,8 @@ export function MetaMaskPanel({
   // Each attempt gets an id. A cancelled or replaced attempt is ignored if its wallet prompt answers late.
   const attempt = useRef(0);
   const [slow, setSlow] = useState(false);
+  // Set synchronously: the button is only disabled after `beforeStart` and a re-render
+  const inFlight = useRef(false);
 
   useEffect(() => {
     if (phase !== 'connecting' && phase !== 'signing') return;
@@ -65,6 +67,7 @@ export function MetaMaskPanel({
 
   function cancel() {
     attempt.current++;
+    inFlight.current = false;
     setPhase('idle');
     setError(null);
   }
@@ -74,9 +77,14 @@ export function MetaMaskPanel({
 
   /** `mobile`: no extension here, so MetaMask Connect opens the MetaMask app or shows a QR code. */
   async function run(via: 'extension' | 'mobile' = 'extension') {
+    // A second click must not start a second request. Switching to the app route may.
+    if (via === 'extension' && inFlight.current) return;
+    inFlight.current = true;
     setError(null);
-    if (beforeStart && !(await beforeStart())) return;
-    if (!config.data) return;
+    if ((beforeStart && !(await beforeStart())) || !config.data) {
+      inFlight.current = false;
+      return;
+    }
     const id = ++attempt.current;
     const stale = () => id !== attempt.current;
     try {
@@ -84,9 +92,7 @@ export function MetaMaskPanel({
       const connection =
         via === 'mobile'
           ? await wallet.connectMobile(config.data.defaultChainId)
-          : wallet.status === 'connected' && wallet.address && wallet.chainId !== null
-            ? { address: wallet.address, chainId: wallet.chainId }
-            : await wallet.connect();
+          : await wallet.ensureConnection();
       if (stale()) return;
       const address = connection.address;
       let chainId = connection.chainId;
@@ -109,7 +115,10 @@ export function MetaMaskPanel({
       if (stale()) return;
       if (!onError?.(err)) setError(err instanceof WalletError ? err.message : errorMessage(err));
     } finally {
-      if (!stale()) setPhase('idle');
+      if (!stale()) {
+        inFlight.current = false;
+        setPhase('idle');
+      }
     }
   }
 
