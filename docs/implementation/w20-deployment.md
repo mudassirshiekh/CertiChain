@@ -1,6 +1,6 @@
 # W20: Vercel deployment and GitHub delivery (preparation)
 
-Status (2 Dec 2026): everything that can be prepared locally is done. **Nothing external was created, committed, pushed, deployed or broadcast.** Section 15 lists the actions that need your approval, in order.
+Status (final, 2 Dec 2026): **W20 deployment complete**. Frontend, API, database, both registries and email are live; essential acceptance tests passed (section 18). Sections 1-17 are the preparation record.
 
 ## 1. Verdict
 
@@ -335,3 +335,23 @@ Remaining blockers: Render, Vercel and Brevo accounts and credentials; final pub
 API origin `https://certichain-api-y36t.onrender.com` (health: ok, database ok, chain 97, reachable, email smtp). `apps/web/vercel.json` now proxies `/api/*` there (set with `vercel-config.mjs set`; `check` passes; the build guard no longer fails). Frontend production build passes with the BSC Testnet variables; the bundle contains both registry addresses and no localhost API reference.
 
 Vercel dashboard: Root Directory `apps/web`; **Include source files outside of the Root Directory: enabled**; Node.js 22.x; Framework Vite (install/build/output come from vercel.json); environment variables (Production, and Preview if wanted): `VITE_CHAIN_ID=97`, `VITE_CHAIN_RPC_URL=https://data-seed-prebsc-1-s1.bnbchain.org:8545`, `VITE_REGISTRY_ADDRESS=0x6608CB3bee68cEc5dC21A04A5eAf89f3d90AFe42`, `VITE_EXTRA_REGISTRIES=[{"chainId":97,"rpcUrl":"https://data-seed-prebsc-1-s1.bnbchain.org:8545","registryAddress":"0x51e3118aD088fd65FC8C43312D93552866D56a64"}]`; leave `VITE_API_URL` unset. After the first deploy, confirm the real production URL equals Render's `WEB_ORIGIN`/`APP_URL`; if not, update those two variables and redeploy Render before issuing any certificate.
+
+## 18. Final deployment and acceptance (2 Dec 2026)
+
+Live: frontend https://certichain-three.vercel.app, API https://certichain-api-y36t.onrender.com, repository https://github.com/mudassirshiekh/CertiChain. Sample verification https://certichain-three.vercel.app/verify/CC-S35X-GJRC-97BC-V86B; sample BSC Testnet transaction [0x5d221c67...6680bd](https://testnet.bscscan.com/tx/0x5d221c67d6b7914e4fbe36e6cf7d91017d662b2093fd5abf05d1f4967a6680bd).
+
+| Acceptance test (hosted)                                                                                 | Result                                                         |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Admin authentication                                                                                     | PASS                                                           |
+| Institution registration and automatic Demo approval                                                     | PASS                                                           |
+| Brevo SMTP delivery and email verification                                                               | PASS                                                           |
+| MetaMask wallet linking                                                                                  | PASS                                                           |
+| Server-signed sandbox certificate issuance                                                               | PASS                                                           |
+| Real BSC Testnet transaction and BscScan confirmation                                                    | PASS                                                           |
+| Blockchain Proof Explorer                                                                                | PASS                                                           |
+| PDF download, QR scan, public verification                                                               | PASS                                                           |
+| Social sharing logic (13 unit, 8 isolated E2E, 1 extra LinkedIn test; simulated, external sites blocked) | PASS                                                           |
+| Real LinkedIn/WhatsApp posting, mobile native share sheet                                                | NOT TESTED                                                     |
+| Sharing from a hosted non-demo institution                                                               | NOT TESTED (needs Demo Mode off and sandbox variables removed) |
+
+Operating notes: Render free tier sleeps after 15 idle minutes (first request about a minute; the worker runs only while awake); the free PostgreSQL **expires on 1 January 2027**; everything is testnet; the sample certificate is a Demo (sandbox) record. Demo sharing restrictions are an intentional security control. Remaining manual checks: real wallet extension and phone, other browsers, printing, SPF/DKIM/DMARC. Hosting, environment variables, databases, contracts and wallet permissions were not changed by this documentation update.
