@@ -456,3 +456,5 @@ Prepared only; no transaction, no sandbox or database change. `packages/contract
 - W20.3 funding executed (approved): 3 plain transfers on chain 97 (sandbox admin→production admin 0.006, sandbox relayer→production relayer 0.015, sandbox manager→production relayer 0.015), all confirmed; hashes in w20-deployment.md 17.8. Preflight passes: READY TO DEPLOY (needs separate approval). No contract deployed.
 
 - W20.3 DEPLOYED: production-role registry `0x6608CB3bee68cEc5dC21A04A5eAf89f3d90AFe42` on chain 97 (block 146071233, 2,091,185 gas, 0.00020912 tBNB), roles verified, distinct from sandbox `0x51e3...6a64`; one tx only. Local API/web configured for chain 97 (env backups `.bak-w20`), health ok/reachable, sandbox certificates re-verified read-only (1 REVOKED, 3 DEMO). New Ignition module `CertiChainRegistryV2Production.ts`. Details and cloud env list: w20-deployment.md 17.9-17.10. Uncommitted.
+
+- W20 Vercel prep: Render API origin `https://certichain-api-y36t.onrender.com` set in `apps/web/vercel.json`; config check and production build pass; dashboard settings in w20-deployment.md 17.11. Vercel not yet deployed.
