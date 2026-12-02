@@ -1,3 +1,4 @@
+import { flushEmailTasks } from '../src/modules/auth/email.service';
 import { id as keccakUtf8 } from 'ethers';
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +18,7 @@ export const makeApp = (options?: AppOptions) => createApp(options);
 
 /** Removes all rows from every application table (migrations table is kept). */
 export async function resetDb() {
+  await flushEmailTasks(); // background email work must not race the TRUNCATE
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables
     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
@@ -107,7 +109,7 @@ export function sessionCookie(res: request.Response): string | undefined {
 }
 
 export { SYSTEM_TEMPLATES };
-export const MODERN_TEMPLATE_ID = SYSTEM_TEMPLATES.find((t) => t.layout === 'MODERN')!.id;
+export const MODERN_TEMPLATE_ID = SYSTEM_TEMPLATES.find((t) => t.key === 'modern')!.id;
 
 /** A client for the local test chain (fast polling so confirmations are quick). */
 export function chainClient(

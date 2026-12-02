@@ -15,15 +15,42 @@ datasource db {
 
 // ─────────────────────────────── Enums ───────────────────────────────
 
+enum SigningMode {
+  CUSTODIAL
+  WALLET
+}
+
+enum WalletPermissionStatus {
+  PENDING_GRANT
+  ACTIVE
+  PENDING_REVOKE
+  REVOKED
+}
+
 enum Role {
   PLATFORM_ADMIN
   INSTITUTION_ADMIN
   ISSUER
+  /// A certificate holder with a personal account (no institution, no admin rights)
+  STUDENT
 }
 
 enum UserStatus {
   ACTIVE
   DISABLED
+}
+
+/// How a session was established
+enum AuthMethod {
+  PASSWORD
+  WALLET
+}
+
+/// What a wallet sign-in challenge may be used for (never interchangeable)
+enum WalletChallengePurpose {
+  LOGIN
+  SIGNUP
+  LINK
 }
 
 enum InstitutionStatus {
@@ -37,6 +64,7 @@ enum TemplateLayout {
   CLASSIC
   MODERN
   MINIMAL
+  CUSTOM
 }
 
 enum CertificateStatus {
@@ -54,6 +82,11 @@ enum BatchStatus {
   FAILED
 }
 
+enum RegistryTarget {
+  PRODUCTION
+  SANDBOX
+}
+
 enum BlockchainJobType {
   ISSUE
   ISSUE_BATCH
@@ -62,6 +95,8 @@ enum BlockchainJobType {
 
 enum BlockchainJobStatus {
   QUEUED
+  /// Wallet-signing institutions: waiting for a permitted wallet to sign the prepared transaction
+  AWAITING_SIGNATURE
   SUBMITTED
   CONFIRMED
   FAILED
@@ -85,28 +120,47 @@ enum VerificationResult {
 // ───────────────────────────── Identity ──────────────────────────────
 
 model Institution {
-  id              String            @id @db.Uuid
-  name            String            @db.VarChar(200)
-  slug            String            @unique @db.VarChar(80)
-  contactEmail    String            @map("contact_email") @db.VarChar(254)
-  website         String?           @db.VarChar(300)
-  logo            Bytes?
-  logoMimeType    String?           @map("logo_mime_type") @db.VarChar(50)
-  status          InstitutionStatus @default(PENDING)
-  statusReason    String?           @map("status_reason") @db.VarChar(500)
+  id                     String            @id @db.Uuid
+  name                   String            @db.VarChar(200)
+  slug                   String            @unique @db.VarChar(80)
+  contactEmail           String            @map("contact_email") @db.VarChar(254)
+  website                String?           @db.VarChar(300)
+  logo                   Bytes?
+  logoMimeType           String?           @map("logo_mime_type") @db.VarChar(50)
+  /// Optional public description, shown only on the public profile
+  description            String?           @db.VarChar(1000)
+  /// Explicit opt-in to the public profile page (default off); only an institution admin sets it
+  publicProfileEnabled   Boolean           @default(false) @map("public_profile_enabled")
+  publicProfileEnabledAt DateTime?         @map("public_profile_enabled_at")
+  status                 InstitutionStatus @default(PENDING)
+  statusReason           String?           @map("status_reason") @db.VarChar(500)
   /// keccak256(utf8(id)) — the only institution identifier written on-chain
-  onchainIssuerId String            @unique @map("onchain_issuer_id") @db.Char(66)
-  approvedAt      DateTime?         @map("approved_at")
-  createdAt       DateTime          @default(now()) @map("created_at")
-  updatedAt       DateTime          @updatedAt @map("updated_at")
+  onchainIssuerId        String            @unique @map("onchain_issuer_id") @db.Char(66)
+  /// Sandbox institution created while server-side Demo Mode was on: auto-approved, labelled as an
+  /// unverified test record everywhere (UI, PDFs, public verification). Never set by clients.
+  isDemo                 Boolean           @default(false) @map("is_demo")
+  /// Which registry deployment this institution anchors on. Fixed at creation; SANDBOX only for demo
+  /// institutions. Existing institutions stay PRODUCTION, so historical references never move.
+  registryTarget         RegistryTarget    @default(PRODUCTION) @map("registry_target")
+  /// Who signs this institution's anchoring transactions (WALLET needs an active wallet permission)
+  signingMode            SigningMode       @default(CUSTODIAL) @map("signing_mode")
+  /// Mirror of isIssuerSuspended on-chain, changed only after a verified IssuerSuspensionChanged event
+  onchainSuspended       Boolean           @default(false) @map("onchain_suspended")
+  approvedAt             DateTime?         @map("approved_at")
+  createdAt              DateTime          @default(now()) @map("created_at")
+  updatedAt              DateTime          @updatedAt @map("updated_at")
 
-  users        User[]
-  invitations  Invitation[]
-  recipients   Recipient[]
-  templates    Template[]
-  certificates Certificate[]
-  batches      IssuanceBatch[]
-  auditLogs    AuditLog[]
+  users             User[]
+  invitations       Invitation[]
+  recipients        Recipient[]
+  templates         Template[]
+  certificates      Certificate[]
+  batches           IssuanceBatch[]
+  auditLogs         AuditLog[]
+  walletPermissions WalletPermission[]
+  templateAssets    TemplateAsset[]
+  badges            BadgeDefinition[]
+  badgeAwards       BadgeAward[]
 
   @@index([status])
   @@map("institutions")
@@ -114,49 +168,100 @@ model Institution {
 
 model User {
   id                  String     @id @default(uuid()) @db.Uuid
-  /// NULL only for PLATFORM_ADMIN (enforced by a CHECK constraint)
+  /// NULL only for PLATFORM_ADMIN and STUDENT (enforced by a CHECK constraint)
   institutionId       String?    @map("institution_id") @db.Uuid
   name                String     @db.VarChar(120)
   /// Always stored lower-case
   email               String     @unique @db.VarChar(254)
-  passwordHash        String     @map("password_hash") @db.VarChar(255)
+  /// NULL for wallet-only accounts: password sign-in is then always refused
+  passwordHash        String?    @map("password_hash") @db.VarChar(255)
   role                Role
   status              UserStatus @default(ACTIVE)
   failedLoginAttempts Int        @default(0) @map("failed_login_attempts")
   lockedUntil         DateTime?  @map("locked_until")
   lastLoginAt         DateTime?  @map("last_login_at")
   passwordChangedAt   DateTime?  @map("password_changed_at")
+  /// Set only when the owner proved control of the mailbox (link, reset or accepted invitation). NULL = unverified
+  emailVerifiedAt     DateTime?  @map("email_verified_at")
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
-  institution         Institution?    @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  institution         Institution?      @relation(fields: [institutionId], references: [id], onDelete: Restrict)
   sessions            Session[]
-  sentInvitations     Invitation[]    @relation("InvitedBy")
-  issuedCertificates  Certificate[]   @relation("IssuedBy")
-  revokedCertificates Certificate[]   @relation("RevokedBy")
+  sentInvitations     Invitation[]      @relation("InvitedBy")
+  issuedCertificates  Certificate[]     @relation("IssuedBy")
+  revokedCertificates Certificate[]     @relation("RevokedBy")
   batches             IssuanceBatch[]
   auditLogs           AuditLog[]
+  wallets             UserWallet[]
+  claimedRecipients   Recipient[]
+  claimsRedeemed      ClaimInvitation[] @relation("ClaimedBy")
+  claimsCreated       ClaimInvitation[] @relation("ClaimCreatedBy")
+  tokens              UserToken[]
 
   @@index([institutionId, role])
   @@map("users")
 }
 
 model Session {
-  id         String   @id @default(uuid()) @db.Uuid
+  id              String     @id @default(uuid()) @db.Uuid
   /// SHA-256 of the opaque cookie token; the raw token is never stored
-  tokenHash  String   @unique @map("token_hash") @db.Char(64)
-  userId     String   @map("user_id") @db.Uuid
-  expiresAt  DateTime @map("expires_at")
-  lastUsedAt DateTime @default(now()) @map("last_used_at")
-  ipAddress  String?  @map("ip_address") @db.VarChar(64)
-  userAgent  String?  @map("user_agent") @db.VarChar(300)
-  createdAt  DateTime @default(now()) @map("created_at")
+  tokenHash       String     @unique @map("token_hash") @db.Char(64)
+  userId          String     @map("user_id") @db.Uuid
+  expiresAt       DateTime   @map("expires_at")
+  lastUsedAt      DateTime   @default(now()) @map("last_used_at")
+  ipAddress       String?    @map("ip_address") @db.VarChar(64)
+  userAgent       String?    @map("user_agent") @db.VarChar(300)
+  createdAt       DateTime   @default(now()) @map("created_at")
+  /// When the user proved their identity for this session (sign-in time); used for step-up checks
+  authenticatedAt DateTime   @default(now()) @map("authenticated_at")
+  authMethod      AuthMethod @default(PASSWORD) @map("auth_method")
+  /// Lower-case wallet address for WALLET sessions (ended when that wallet is unlinked)
+  walletAddress   String?    @map("wallet_address") @db.Char(42)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
+  @@index([walletAddress])
   @@map("sessions")
+}
+
+/// A wallet (EOA) proven to belong to a user. Proves identity only: never grants roles or
+/// institutions, and never grants smart-contract permissions.
+model UserWallet {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// Lower-case 0x address (CHECK constraint); unique across all users
+  address    String    @unique @db.Char(42)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  permissions WalletPermission[]
+
+  @@index([userId])
+  @@map("user_wallets")
+}
+
+/// Single-use EIP-4361 (Sign-In with Ethereum) challenge. The exact message is stored and the
+/// signed text must match it byte for byte; the nonce itself is never stored, only its hash.
+model WalletChallenge {
+  id        String                 @id @default(uuid()) @db.Uuid
+  nonceHash String                 @unique @map("nonce_hash") @db.Char(64)
+  /// Lower-case 0x address the challenge was issued for
+  address   String                 @db.Char(42)
+  purpose   WalletChallengePurpose
+  chainId   Int                    @map("chain_id")
+  /// LINK challenges are bound to the signed-in user who requested them
+  userId    String?                @map("user_id") @db.Uuid
+  message   String                 @db.VarChar(2000)
+  expiresAt DateTime               @map("expires_at")
+  usedAt    DateTime?              @map("used_at")
+  createdAt DateTime               @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("wallet_challenges")
 }
 
 model Invitation {
@@ -183,17 +288,23 @@ model Invitation {
 // ──────────────────────────── Certificates ───────────────────────────
 
 model Recipient {
-  id            String   @id @default(uuid()) @db.Uuid
-  institutionId String   @map("institution_id") @db.Uuid
-  fullName      String   @map("full_name") @db.VarChar(200)
-  email         String   @db.VarChar(254)
+  id            String    @id @default(uuid()) @db.Uuid
+  institutionId String    @map("institution_id") @db.Uuid
+  fullName      String    @map("full_name") @db.VarChar(200)
+  email         String    @db.VarChar(254)
   /// Optional institution reference such as a student number
-  externalRef   String?  @map("external_ref") @db.VarChar(100)
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  externalRef   String?   @map("external_ref") @db.VarChar(100)
+  /// The student account that proved ownership through a claim invitation (never set by email alone)
+  userId        String?   @map("user_id") @db.Uuid
+  claimedAt     DateTime? @map("claimed_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  institution  Institution   @relation(fields: [institutionId], references: [id], onDelete: Restrict)
-  certificates Certificate[]
+  institution      Institution       @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  certificates     Certificate[]
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  claimInvitations ClaimInvitation[]
+  badgeAwards      BadgeAward[]
 
   @@unique([institutionId, email])
   @@index([institutionId, fullName])
@@ -208,6 +319,10 @@ model Template {
   layout        TemplateLayout
   /// Colors, signatory names/titles, etc.
   config        Json           @default("{}")
+  /// CUSTOM layout only: the validated certificate design (shared designSchema)
+  design        Json?
+  /// Incremented on every change to layout, config or design
+  version       Int            @default(1)
   isDefault     Boolean        @default(false) @map("is_default")
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
@@ -227,6 +342,8 @@ model Certificate {
   institutionId         String            @map("institution_id") @db.Uuid
   recipientId           String            @map("recipient_id") @db.Uuid
   templateId            String            @map("template_id") @db.Uuid
+  /// Layout, config and design as they were when this certificate was created
+  templateSnapshot      Json?             @map("template_snapshot")
   batchId               String?           @map("batch_id") @db.Uuid
   batchRowNumber        Int?              @map("batch_row_number")
   issuedById            String            @map("issued_by_id") @db.Uuid
@@ -254,6 +371,7 @@ model Certificate {
   revocationReason      String?           @map("revocation_reason") @db.VarChar(500)
   revokeTxHash          String?           @map("revoke_tx_hash") @db.Char(66)
   revokeConfirmedAt     DateTime?         @map("revoke_confirmed_at")
+  revokeBlockNumber     BigInt?           @map("revoke_block_number")
   replacesCertificateId String?           @unique @map("replaces_certificate_id") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at")
   updatedAt             DateTime          @updatedAt @map("updated_at")
@@ -268,6 +386,8 @@ model Certificate {
   replacedBy    Certificate?        @relation("Reissue")
   file          CertificateFile?
   verifications VerificationEvent[]
+  reports       SuspiciousReport[]
+  badgeAwards   BadgeAward[]
 
   /// Prevents the same CSV row from creating two certificates on retry
   @@unique([batchId, batchRowNumber])
@@ -276,6 +396,25 @@ model Certificate {
   @@index([institutionId, expiryDate])
   @@index([recipientId])
   @@map("certificates")
+}
+
+/// Uploaded design images (PNG/JPEG). Never edited or deleted, so a pinned design always renders.
+model TemplateAsset {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  mimeType      String   @map("mime_type") @db.VarChar(20)
+  content       Bytes
+  sizeBytes     Int      @map("size_bytes")
+  /// IMAGE (small design image) or BACKGROUND (flattened imported certificate)
+  kind          String   @default("IMAGE") @db.VarChar(12)
+  width         Int?
+  height        Int?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+
+  @@index([institutionId])
+  @@map("template_assets")
 }
 
 model CertificateFile {
@@ -330,6 +469,13 @@ model BlockchainJob {
   attempts       Int                 @default(0)
   maxAttempts    Int                 @default(5) @map("max_attempts")
   txHash         String?             @map("tx_hash") @db.Char(66)
+  /// CUSTODIAL jobs are sent by the server's relayer; WALLET jobs are signed by an institution wallet
+  signingMode    SigningMode         @default(CUSTODIAL) @map("signing_mode")
+  /// Set for WALLET jobs: the institution they belong to (tenant scope)
+  institutionId  String?             @map("institution_id") @db.Uuid
+  /// The wallet that sent the transaction, recorded only after the chain confirmed who it was
+  signerAddress  String?             @map("signer_address") @db.Char(42)
+  submittedAt    DateTime?           @map("submitted_at")
   lastError      String?             @map("last_error") @db.VarChar(2000)
   runAfter       DateTime            @default(now()) @map("run_after")
   lockedAt       DateTime?           @map("locked_at")
@@ -337,6 +483,7 @@ model BlockchainJob {
   updatedAt      DateTime            @updatedAt @map("updated_at")
 
   @@index([status, runAfter])
+  @@index([institutionId, status])
   @@map("blockchain_jobs")
 }
 
@@ -376,4 +523,185 @@ model VerificationEvent {
   @@index([certificateId, createdAt])
   @@index([createdAt])
   @@map("verification_events")
+}
+
+/// Mirror of CertiChainRegistryV2 wallet authorisation. It becomes ACTIVE / REVOKED only after the
+/// API verified the platform admin's transaction receipt and event on-chain.
+model WalletPermission {
+  id            String                 @id @default(uuid()) @db.Uuid
+  institutionId String                 @map("institution_id") @db.Uuid
+  userId        String                 @map("user_id") @db.Uuid
+  /// Nulled when the wallet is unlinked; the address is kept so it can still be de-authorised on-chain
+  walletId      String?                @map("wallet_id") @db.Uuid
+  /// Lower-case 0x address (CHECK constraint)
+  address       String                 @db.Char(42)
+  /// Bitmask: 1 = ISSUE, 2 = REVOKE (CHECK 1..3)
+  permissions   Int
+  status        WalletPermissionStatus
+  requestedById String                 @map("requested_by_id") @db.Uuid
+  txHash        String?                @map("tx_hash") @db.Char(66)
+  confirmedAt   DateTime?              @map("confirmed_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  wallet      UserWallet? @relation(fields: [walletId], references: [id], onDelete: SetNull)
+
+  @@index([institutionId, status])
+  @@index([status])
+  @@map("wallet_permissions")
+}
+
+/// Reports from public verifiers about a certificate or PDF that looks wrong. The subject is stored
+/// only as a keyed hash (never the PDF, its hash or the reporter's address), so duplicates can be
+/// counted without keeping anything that identifies a file or a person.
+model SuspiciousReport {
+  id            String   @id @default(uuid()) @db.Uuid
+  /// Set only when the report names an anchored certificate; the owning institution may see these.
+  certificateId String?  @map("certificate_id") @db.Uuid
+  institutionId String?  @map("institution_id") @db.Uuid
+  subjectHash   String   @map("subject_hash") @db.Char(64)
+  reporterHash  String   @map("reporter_hash") @db.Char(64)
+  reason        String   @db.VarChar(30)
+  note          String?  @db.VarChar(300)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  certificate Certificate? @relation(fields: [certificateId], references: [id], onDelete: SetNull)
+
+  @@index([certificateId, createdAt])
+  @@index([subjectHash])
+  @@index([reporterHash, createdAt])
+  @@map("suspicious_reports")
+}
+
+/// One-time, expiring link an institution gives to the person a recipient record stands for. Only the
+/// SHA-256 of the token is stored. Redeeming needs the token AND a signed-in student whose account
+/// email equals the invited recipient email; it binds the recipient to that one student, once.
+model ClaimInvitation {
+  id             String    @id @default(uuid()) @db.Uuid
+  institutionId  String    @map("institution_id") @db.Uuid
+  recipientId    String    @map("recipient_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  /// The recipient email at the time of invitation
+  recipientEmail String    @map("recipient_email") @db.VarChar(254)
+  createdById    String    @map("created_by_id") @db.Uuid
+  expiresAt      DateTime  @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  usedById       String?   @map("used_by_id") @db.Uuid
+  invalidatedAt  DateTime? @map("invalidated_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  recipient Recipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  createdBy User      @relation("ClaimCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  usedBy    User?     @relation("ClaimedBy", fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, createdAt])
+  @@index([institutionId, createdAt])
+  @@map("claim_invitations")
+}
+
+enum BadgeStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum BadgeAwardStatus {
+  ACTIVE
+  REVOKED
+}
+
+/// Receipt cost of an anchoring transaction, stored once per transaction so a batch transaction
+/// shared by many certificates is counted once. Absent for transactions confirmed before W18.
+model ChainTxFee {
+  id         String   @id @default(uuid()) @db.Uuid
+  chainId    Int      @map("chain_id")
+  txHash     String   @map("tx_hash") @db.Char(66)
+  gasUsed    BigInt   @map("gas_used")
+  /// gasUsed x effective gas price, in wei
+  feeWei     BigInt   @map("fee_wei")
+  recordedAt DateTime @default(now()) @map("recorded_at")
+
+  @@unique([chainId, txHash])
+  @@map("chain_tx_fees")
+}
+
+/// An institution's skill badge. Off-chain: never anchored; awards are database records.
+model BadgeDefinition {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @map("institution_id") @db.Uuid
+  name          String      @db.VarChar(100)
+  description   String      @db.VarChar(1000)
+  category      String      @db.VarChar(40)
+  criteria      String      @db.VarChar(2000)
+  style         String      @db.VarChar(20)
+  icon          String      @db.VarChar(20)
+  color         String      @db.VarChar(7)
+  /// Optional uploaded emblem (a template_assets row of kind BADGE of the same institution)
+  imageAssetId  String?     @map("image_asset_id") @db.Uuid
+  validityDays  Int?        @map("validity_days")
+  status        BadgeStatus @default(ACTIVE)
+  createdById   String      @map("created_by_id") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  institution Institution  @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  awards      BadgeAward[]
+
+  @@unique([institutionId, name])
+  @@map("badge_definitions")
+}
+
+model BadgeAward {
+  id               String           @id @default(uuid()) @db.Uuid
+  /// Public, unguessable verification identifier, e.g. BG-7K3M-9QX2-WD4P-HN8T
+  verifyId         String           @unique @map("verify_id") @db.VarChar(24)
+  badgeId          String           @map("badge_id") @db.Uuid
+  institutionId    String           @map("institution_id") @db.Uuid
+  recipientId      String           @map("recipient_id") @db.Uuid
+  /// Optional issued certificate of the same recipient that backs this badge
+  certificateId    String?          @map("certificate_id") @db.Uuid
+  /// The badge as it was awarded; later edits to the definition never change an award
+  snapshot         Json
+  awardedById      String           @map("awarded_by_id") @db.Uuid
+  awardedAt        DateTime         @default(now()) @map("awarded_at")
+  expiresAt        DateTime?        @map("expires_at")
+  status           BadgeAwardStatus @default(ACTIVE)
+  revokedAt        DateTime?        @map("revoked_at")
+  revokedById      String?          @map("revoked_by_id") @db.Uuid
+  revocationReason String?          @map("revocation_reason") @db.VarChar(500)
+  /// The student's explicit permission to promote this badge publicly
+  shareConsentAt   DateTime?        @map("share_consent_at")
+
+  badge       BadgeDefinition @relation(fields: [badgeId], references: [id], onDelete: Restrict)
+  institution Institution     @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  recipient   Recipient       @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  certificate Certificate?    @relation(fields: [certificateId], references: [id], onDelete: Restrict)
+
+  @@unique([badgeId, recipientId])
+  @@index([institutionId, awardedAt])
+  @@index([recipientId])
+  @@map("badge_awards")
+}
+
+enum UserTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+/// Single-use, expiring email tokens. Only the SHA-256 of the token is stored.
+model UserToken {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  purpose   UserTokenPurpose
+  tokenHash String           @unique @map("token_hash") @db.Char(64)
+  /// The address the token was sent to; a token is void if the account's email has changed since
+  email     String           @db.VarChar(254)
+  expiresAt DateTime         @map("expires_at")
+  usedAt    DateTime?        @map("used_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@map("user_tokens")
 }

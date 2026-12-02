@@ -32,7 +32,13 @@ export default defineConfig(
     },
   },
   {
-    files: ['apps/api/**/*.ts', 'packages/**/*.ts', '*.js', 'scripts/**/*.{js,ts}'],
+    files: [
+      'apps/api/**/*.ts',
+      'packages/**/*.{ts,mjs}',
+      '*.js',
+      'scripts/**/*.{js,ts,mjs}',
+      'apps/web/scripts/**/*.mjs',
+    ],
     languageOptions: { globals: globals.node },
   },
   {

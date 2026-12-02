@@ -1,9 +1,28 @@
-import { ShieldCheck } from 'lucide-react';
+import { Layers, ShieldCheck, Zap } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { CertificateArt } from '@/components/brand/CertificateArt';
+import { SiteHeader } from '@/components/layout/SiteHeader';
 import { Logo } from '@/components/logo';
 
-/** Centered card layout for sign-in, sign-up and invitation pages. */
+const POINTS = [
+  {
+    icon: Zap,
+    title: 'Issue instantly',
+    text: 'Create verifiable certificates one at a time or in bulk.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Tamper-proof',
+    text: 'Each certificate’s fingerprint is anchored on a blockchain.',
+  },
+  {
+    icon: Layers,
+    title: 'Manage at scale',
+    text: 'Templates, recipients, badges and analytics in one place.',
+  },
+];
+
+/** Split-screen layout for sign-in, sign-up, recovery and claim pages. */
 export function AuthLayout({
   title,
   description,
@@ -17,27 +36,51 @@ export function AuthLayout({
 }) {
   return (
     <div className="flex min-h-dvh flex-col bg-background">
-      <header className="flex h-16 items-center justify-between px-5 sm:px-8">
-        <Link to="/" aria-label="CertiChain home">
-          <Logo />
-        </Link>
-        <Link
-          to="/verify"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ShieldCheck className="size-4" aria-hidden /> Verify a certificate
-        </Link>
-      </header>
-      <main className="flex flex-1 items-start justify-center px-4 pt-8 pb-16 sm:pt-16">
-        <div className="w-full max-w-[420px]">
-          <div className="mb-6">
-            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-            {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
+      <SiteHeader />
+      <main className="relative flex flex-1 items-center overflow-hidden">
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundImage: 'var(--glow)' }}
+          aria-hidden
+        />
+        <div className="relative mx-auto grid w-full max-w-7xl items-center gap-10 px-4 py-8 sm:px-8 sm:py-12 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:gap-20">
+          <div className="mx-auto w-full max-w-[26rem] animate-page">
+            <div className="surface-card p-6 sm:p-8">
+              <div className="mb-6 flex flex-col items-center gap-2 text-center">
+                <Logo className="[&_img]:h-10" />
+                <p className="text-[10px] font-medium tracking-[0.22em] text-muted-foreground uppercase">
+                  Issue · Verify · Manage certificates
+                </p>
+              </div>
+              <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+              {description && (
+                <p className="mt-1.5 mb-5 text-sm text-muted-foreground">{description}</p>
+              )}
+              <div className={description ? '' : 'mt-5'}>{children}</div>
+            </div>
+            {footer && (
+              <div className="mt-6 text-center text-sm text-muted-foreground">{footer}</div>
+            )}
           </div>
-          <div className="rounded-xl border bg-card p-6 shadow-[0_1px_2px_rgb(15_27_61/0.04)] sm:p-7">
-            {children}
-          </div>
-          {footer && <div className="mt-6 text-center text-sm text-muted-foreground">{footer}</div>}
+          <aside className="hidden lg:block" aria-label="About CertiChain">
+            <h2 className="max-w-md text-4xl font-semibold tracking-tight text-balance">
+              Verify and manage trusted certificates
+            </h2>
+            <p className="mt-4 max-w-md text-base text-muted-foreground">
+              A secure platform for issuing, verifying and managing tamper-evident credentials,
+              anchored on a blockchain.
+            </p>
+            <CertificateArt className="mt-8 w-full max-w-lg" />
+            <ul className="mt-8 grid max-w-xl grid-cols-3 gap-6">
+              {POINTS.map(({ icon: Icon, title: t, text }) => (
+                <li key={t}>
+                  <Icon className="size-5 text-primary" aria-hidden />
+                  <p className="mt-2 text-sm font-medium">{t}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{text}</p>
+                </li>
+              ))}
+            </ul>
+          </aside>
         </div>
       </main>
     </div>

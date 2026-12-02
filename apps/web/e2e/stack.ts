@@ -9,6 +9,7 @@
  * Service logs: apps/web/e2e/.logs/*.log
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { TEST_CHAIN } from '../../api/test/chain';
@@ -136,7 +137,11 @@ start('api', ['--import', 'tsx', 'src/server.ts'], API_DIR, {
   CHAIN_TX_TIMEOUT_SECONDS: '30',
   WORKER_INTERVAL_SECONDS: '1',
   AUTH_RATE_LIMIT_MAX: '10000',
+  WALLET_RATE_LIMIT_MAX: '10000',
+  SIGNING_RATE_LIMIT_PER_MINUTE: '100000',
   API_RATE_LIMIT_PER_MINUTE: '100000',
+  PUBLIC_VERIFY_RATE_LIMIT_PER_MINUTE: '100000',
+  VERIFICATION_IP_HMAC_SECRET: randomBytes(32).toString('hex'),
 });
 await waitFor('API', async () => (await fetch(`${E2E.apiUrl}/api/health`)).ok);
 
@@ -151,6 +156,7 @@ start(
     VITE_CHAIN_ID: String(TEST_CHAIN.chainId),
     VITE_CHAIN_RPC_URL: E2E.rpcUrl,
     VITE_REGISTRY_ADDRESS: registry,
+    VITE_EXTRA_REGISTRIES: '', // never read the developer's real sandbox registry in E2E
   },
 );
 await waitFor('web', async () => (await fetch(E2E.webUrl)).ok);

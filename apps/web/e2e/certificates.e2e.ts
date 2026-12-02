@@ -30,8 +30,10 @@ test('issue a certificate: validation, live anchoring, PDF download', async ({ p
   await expect(page).toHaveURL(/\/certificates\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(`Grace Hopper ${tag}`);
   // The detail page polls until the real worker confirms the transaction on the local chain
-  await expect(page.getByText('Anchored on the blockchain')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/^Block \d+$/)).toBeVisible();
+  await expect(page.getByText('Anchored on the blockchain', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText(/^Block \d+$/).first()).toBeVisible();
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -60,7 +62,7 @@ test('revoke a certificate: reason required, confirmed on-chain', async ({ page 
   await expect(dialog).toBeHidden();
 
   await expect(page.getByText('Reason: Issued in error')).toBeVisible();
-  await expect(page.getByText(/Revocation recorded on-chain/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Revocation confirmed on-chain/)).toBeVisible({ timeout: 30_000 });
   await api.dispose();
 });
 

@@ -1,3 +1,4 @@
+import { PasswordInput } from '@/components/ui/password-input';
 import {
   changePasswordSchema,
   institutionNameSchema,
@@ -21,6 +22,9 @@ import { useAuth } from '@/features/auth/auth';
 import { errorMessage, isApiError } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { Institution } from '@/lib/types';
+import { SetPasswordPanel, WalletsPanel } from '@/features/wallet/SignInMethodsPanels';
+import { SigningModePanel, WalletPermissionsPanel } from '@/features/wallet/WalletPermissionsPanel';
+import { PublicProfilePanel } from './PublicProfilePanel';
 import { useChangePassword, useUpdateInstitution } from './api';
 
 const institutionForm = z.object({
@@ -129,6 +133,7 @@ function InstitutionPanel({
 type PasswordInput = z.input<typeof changePasswordSchema> & { confirm: string };
 
 function PasswordPanel() {
+  const { user } = useAuth();
   const change = useChangePassword();
   const schema = changePasswordSchema
     .and(z.object({ confirm: z.string() }))
@@ -150,35 +155,46 @@ function PasswordPanel() {
       <form
         noValidate
         className="grid gap-4 sm:max-w-md"
-        onSubmit={form.handleSubmit(({ currentPassword, newPassword }) =>
+        onSubmit={form.handleSubmit(({ currentPassword, newPassword }) => {
+          if (change.isPending) return; // no double submission
           change.mutate(
             { currentPassword, newPassword },
             {
-              onSuccess: () => {
-                toast.success('Password changed');
-                form.reset();
-              },
+              onSuccess: () => form.reset(),
               onError: (err) => applyApiErrors(err, form.setError),
             },
-          ),
-        )}
+          );
+        })}
       >
+        {user && (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Signed in as <span className="font-medium text-foreground">{user.email}</span>.
+            </p>
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              value={user.email}
+              readOnly
+              tabIndex={-1}
+              aria-hidden
+              className="sr-only"
+            />
+          </>
+        )}
         <Field label="Current password" error={errors.currentPassword?.message}>
-          <Input
-            type="password"
-            autoComplete="current-password"
-            {...form.register('currentPassword')}
-          />
+          <PasswordInput autoComplete="current-password" {...form.register('currentPassword')} />
         </Field>
         <Field
           label="New password"
           error={errors.newPassword?.message}
           hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
         >
-          <Input type="password" autoComplete="new-password" {...form.register('newPassword')} />
+          <PasswordInput autoComplete="new-password" {...form.register('newPassword')} />
         </Field>
         <Field label="Confirm new password" error={errors.confirm?.message}>
-          <Input type="password" autoComplete="new-password" {...form.register('confirm')} />
+          <PasswordInput autoComplete="new-password" {...form.register('confirm')} />
         </Field>
         <FormError
           message={
@@ -198,8 +214,8 @@ function PasswordPanel() {
 }
 
 export function SettingsPage() {
-  const { user, institution, isAdmin } = useAuth();
-  if (!user) return null;
+  const { me, user, institution, isAdmin } = useAuth();
+  if (!user || !me) return null;
   return (
     <>
       <PageHeader title="Settings" />
@@ -212,7 +228,15 @@ export function SettingsPage() {
           </dl>
         </Panel>
         {institution && <InstitutionPanel institution={institution} editable={isAdmin} />}
-        <PasswordPanel />
+        {isAdmin && institution && <PublicProfilePanel institution={institution} />}
+        {me.authMethods.password ? <PasswordPanel /> : <SetPasswordPanel />}
+        <WalletsPanel />
+        {isAdmin && institution && (
+          <>
+            <WalletPermissionsPanel />
+            <SigningModePanel />
+          </>
+        )}
       </div>
     </>
   );

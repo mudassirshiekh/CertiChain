@@ -76,6 +76,7 @@ describe('certificate detail', () => {
             revokedBy: { id: 'u1', name: 'Alice Admin' },
             txHash: null,
             confirmedAt: null,
+            blockNumber: null,
             explorerUrl: null,
           },
         };
@@ -96,7 +97,11 @@ describe('certificate detail', () => {
     await user.type(within(dialog).getByLabelText('Reason'), 'Issued in error');
     await user.click(within(dialog).getByRole('button', { name: 'Revoke certificate' }));
     await waitFor(() => expect(revokeBody).toEqual({ reason: 'Issued in error' }));
-    expect(await screen.findByText(/Revoked 2 Jul 2026 by Alice Admin/)).toBeInTheDocument();
+    // Revoked in CertiChain, but not yet confirmed on the blockchain: say so, with the date in UTC
+    expect(
+      await screen.findByText(/Revocation requested 2 Jul 2026, \d\d:\d\d UTC by Alice Admin/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/still shows this certificate as valid/)).toBeInTheDocument();
   });
 
   it('issuers can download but do not get revoke/reissue actions', async () => {

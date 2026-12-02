@@ -1,4 +1,10 @@
-import { certIdHash, keccakUtf8, registryDeployments, SEPOLIA_CHAIN_ID } from '@certichain/shared';
+import {
+  certIdHash,
+  getChain,
+  keccakUtf8,
+  registryDeployments,
+  SEPOLIA_CHAIN_ID,
+} from '@certichain/shared';
 
 /**
  * Independent, read-only verification against the CertiChain registry contract, straight from
@@ -20,19 +26,75 @@ export interface OnchainRecord {
   revokedAt: Date | null;
 }
 
-const EXPLORERS: Record<number, string> = {
-  [SEPOLIA_CHAIN_ID]: 'https://sepolia.etherscan.io',
-  1: 'https://etherscan.io',
-};
-
 export function chainSettings(
   env: Record<string, string | undefined> = import.meta.env,
 ): ChainSettings | null {
+  // Defaults to Sepolia when unset (backward compatible); set VITE_CHAIN_ID=97 for BSC Testnet
   const chainId = Number(env.VITE_CHAIN_ID || SEPOLIA_CHAIN_ID);
   const rpcUrl = env.VITE_CHAIN_RPC_URL;
   const registryAddress = env.VITE_REGISTRY_ADDRESS || registryDeployments[chainId];
   if (!rpcUrl || !registryAddress || !/^0x[0-9a-fA-F]{40}$/.test(registryAddress)) return null;
-  return { chainId, rpcUrl, registryAddress, explorerUrl: EXPLORERS[chainId] ?? null };
+  return { chainId, rpcUrl, registryAddress, explorerUrl: getChain(chainId)?.explorerUrl ?? null };
+}
+
+/**
+ * Every registry this site can read: the default (VITE_CHAIN_*) plus optional extras
+ * (VITE_EXTRA_REGISTRIES, a JSON array of { chainId, rpcUrl, registryAddress }). The allowlist is
+ * fixed at build time: a record's registry reported by the API is only used when it matches an entry
+ * here, so a compromised API cannot point a verifier at a registry of its choosing.
+ */
+export function chainRegistries(
+  env: Record<string, string | undefined> = import.meta.env,
+): ChainSettings[] {
+  const list: ChainSettings[] = [];
+  const main = chainSettings(env);
+  if (main) list.push(main);
+  let extras: unknown;
+  try {
+    extras = env.VITE_EXTRA_REGISTRIES ? JSON.parse(env.VITE_EXTRA_REGISTRIES) : [];
+  } catch {
+    extras = [];
+  }
+  for (const e of Array.isArray(extras) ? extras : []) {
+    const { chainId, rpcUrl, registryAddress } = (e ?? {}) as Record<string, unknown>;
+    if (
+      typeof chainId !== 'number' ||
+      typeof rpcUrl !== 'string' ||
+      !/^https?:\/\//.test(rpcUrl) ||
+      typeof registryAddress !== 'string' ||
+      !/^0x[0-9a-fA-F]{40}$/.test(registryAddress)
+    ) {
+      continue;
+    }
+    const same = (s: ChainSettings) =>
+      s.chainId === chainId && s.registryAddress.toLowerCase() === registryAddress.toLowerCase();
+    if (list.some(same)) continue;
+    list.push({
+      chainId,
+      rpcUrl,
+      registryAddress,
+      explorerUrl: getChain(chainId)?.explorerUrl ?? null,
+    });
+  }
+  return list;
+}
+
+/**
+ * The settings to read a record from: the registry the API says holds it, if it is on the allowlist;
+ * the default registry when the API names none; null when the record is on a registry this site is
+ * not configured to read (it must be shown as unverifiable, never checked against another registry).
+ */
+export function settingsForRegistry(
+  registries: ChainSettings[],
+  ref: { chainId: number; address: string } | null | undefined,
+): ChainSettings | null {
+  if (!ref) return registries[0] ?? null;
+  return (
+    registries.find(
+      (s) =>
+        s.chainId === ref.chainId && s.registryAddress.toLowerCase() === ref.address.toLowerCase(),
+    ) ?? null
+  );
 }
 
 const selector = (signature: string) => keccakUtf8(signature).slice(0, 10);

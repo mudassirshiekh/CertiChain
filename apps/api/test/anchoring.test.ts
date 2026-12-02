@@ -76,6 +76,16 @@ describe('anchoring single certificates', () => {
     const detail = (await a.get(`/api/certificates/${c.id}`)).body;
     expect(detail.revocation.txHash).toMatch(/^0x[0-9a-f]{64}$/);
     expect(detail.revocation.confirmedAt).not.toBeNull();
+    // The revocation has its own block (not the issuance block); an older row without one is filled
+    // from the mined transaction when it is read
+    const receipt = await chain.provider.getTransactionReceipt(detail.revocation.txHash);
+    expect(detail.revocation.blockNumber).toBe(String(receipt!.blockNumber));
+    expect(Number(detail.revocation.blockNumber)).toBeGreaterThan(
+      Number(detail.blockchain.blockNumber),
+    );
+    await prisma.certificate.update({ where: { id: c.id }, data: { revokeBlockNumber: null } });
+    const healed = (await a.get(`/api/certificates/${c.id}`)).body;
+    expect(healed.revocation.blockNumber).toBe(String(receipt!.blockNumber));
     const onchain = await chain.getCertificate(certIdHash(c.code));
     expect(onchain.revokedAt).toBeGreaterThan(0n);
     expect(

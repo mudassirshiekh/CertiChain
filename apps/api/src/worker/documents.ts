@@ -2,6 +2,7 @@ import { env } from '../config/env';
 import { prisma } from '../db/prisma';
 import type { TemplateLayout } from '../generated/prisma/enums';
 import { refreshBatchStatus } from '../modules/batches/batches.service';
+import { renderSource } from '../modules/templates/templates.service';
 import {
   issuingInstitutionSelect,
   queueBlockchainJob,
@@ -26,7 +27,7 @@ export async function generatePendingDocuments(chunkSize = env.CHAIN_BATCH_SIZE)
     orderBy: { batchRowNumber: 'asc' },
     take: chunkSize,
     include: {
-      template: { select: { layout: true, config: true } },
+      template: { select: { layout: true, config: true, design: true } },
       institution: { select: issuingInstitutionSelect },
     },
   });
@@ -35,7 +36,11 @@ export async function generatePendingDocuments(chunkSize = env.CHAIN_BATCH_SIZE)
   for (const c of certificates) {
     const { pdf, fileHash } = await renderDocument(
       c.institution,
-      { layout: c.template.layout as TemplateLayout, config: c.template.config },
+      renderSource(c.templateSnapshot, {
+        layout: c.template.layout as TemplateLayout,
+        config: c.template.config,
+        design: c.template.design,
+      }),
       c,
     );
     rendered.push({ id: c.id, pdf, fileHash });

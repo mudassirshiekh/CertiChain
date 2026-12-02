@@ -19,6 +19,23 @@ describe('chain verification client', () => {
     expect(settings).toMatchObject({ chainId: 31337, rpcUrl: 'http://rpc.test/' });
   });
 
+  it('resolves explorer links per chain, including BSC Testnet', () => {
+    const base = {
+      VITE_CHAIN_RPC_URL: 'http://rpc.test/',
+      VITE_REGISTRY_ADDRESS: '0x5fbdb2315678afecb367f032d93f642f64180aa3',
+    };
+    expect(chainSettings({ ...base, VITE_CHAIN_ID: '97' })).toMatchObject({
+      chainId: 97,
+      explorerUrl: 'https://testnet.bscscan.com',
+    });
+    expect(chainSettings({ ...base, VITE_CHAIN_ID: '11155111' })?.explorerUrl).toBe(
+      'https://sepolia.etherscan.io',
+    );
+    expect(chainSettings({ ...base, VITE_CHAIN_ID: '31337' })?.explorerUrl).toBeNull();
+    // Unset chain id keeps the previous default (Sepolia)
+    expect(chainSettings(base)?.chainId).toBe(11155111);
+  });
+
   it('decodes an active and a revoked record, and a missing one', async () => {
     mockRegistry([{ code: CODE, fileHash: FILE_HASH, issuedAt: 1_780_000_000 }]);
     const found = await lookupByCode(settings, CODE);
@@ -83,5 +100,17 @@ describe('helpers', () => {
     expect(formatDate('2026-01-01')).toBe('1 Jan 2026');
     expect(formatDate(null)).toBe('—');
     expect(shortHash(`0x${'ab'.repeat(32)}`)).toBe('0xababab…abab');
+  });
+});
+
+describe('timestamps and audit labels', () => {
+  it('shows every moment in UTC, whatever the viewer time zone is', async () => {
+    const { formatDateTime } = await import('./format');
+    expect(formatDateTime('2026-11-30T19:47:30.410Z')).toBe('30 Nov 2026, 19:47 UTC');
+  });
+  it('gives every audit action a readable label', async () => {
+    const { actionLabel } = await import('@/features/activity/describe');
+    expect(actionLabel('WALLET_PERMISSION_REQUESTED')).toBe('Requested wallet authorisation');
+    expect(actionLabel('SOME_NEW_ACTION')).toBe('Some new action');
   });
 });

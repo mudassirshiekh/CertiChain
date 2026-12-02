@@ -1,5 +1,6 @@
 import { AlertCircle, RotateCw, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Logo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/api';
@@ -50,9 +51,7 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section
-      className={cn('rounded-xl border bg-card shadow-[0_1px_2px_rgb(15_27_61/0.04)]', className)}
-    >
+    <section className={cn('surface-card', className)}>
       {(title || actions) && (
         <header className="flex items-start justify-between gap-4 border-b px-5 py-4">
           <div className="min-w-0">
@@ -143,8 +142,15 @@ export function TableSkeleton({ rows = 6, columns = 4 }: { rows?: number; column
 
 export function FullPageSpinner({ label = 'Loading' }: { label?: string }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center" role="status" aria-label={label}>
-      <div className="size-5 animate-spin rounded-full border-2 border-border border-t-primary" />
+    <div
+      className="flex min-h-dvh flex-col items-center justify-center gap-4"
+      role="status"
+      aria-label={label}
+    >
+      <Logo withWordmark={false} className="animate-pulse [&_img]:size-12" />
+      <div className="h-1 w-24 overflow-hidden rounded-full bg-muted">
+        <div className="h-full w-1/2 animate-[loading-bar_1.2s_ease-in-out_infinite] rounded-full bg-brand-gradient" />
+      </div>
     </div>
   );
 }

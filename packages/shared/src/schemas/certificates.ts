@@ -9,7 +9,7 @@ export const CERTIFICATE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 /** CC- followed by 4 groups of 4 (~79 bits of randomness). */
 export const CERTIFICATE_CODE_REGEX = /^CC-[2-9A-HJKMNP-Z]{4}(-[2-9A-HJKMNP-Z]{4}){3}$/;
 
-export const TEMPLATE_LAYOUTS = ['CLASSIC', 'MODERN', 'MINIMAL'] as const;
+export const TEMPLATE_LAYOUTS = ['CLASSIC', 'MODERN', 'MINIMAL', 'CUSTOM'] as const;
 export type TemplateLayout = (typeof TEMPLATE_LAYOUTS)[number];
 
 export const BATCH_STATUSES = [
@@ -160,6 +160,8 @@ export const createTemplateSchema = z.object({
     signatories: [],
   }),
   isDefault: z.boolean().default(false),
+  /** Custom designs (validated against designSchema by the server) */
+  design: z.unknown().optional(),
 });
 export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
 
@@ -168,6 +170,7 @@ export const updateTemplateSchema = z
     name: z.string().trim().min(2).max(120).optional(),
     layout: z.enum(TEMPLATE_LAYOUTS).optional(),
     config: templateConfigSchema.optional(),
+    design: z.unknown().optional(),
     isDefault: z.literal(true).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), 'Provide at least one field');

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
+import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import type { z } from 'zod';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -52,7 +53,9 @@ import { errorMessage, isApiError } from '@/lib/api';
 import type { Template } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { openTemplatePreview } from './preview';
-import { useDeleteTemplate, useSaveTemplate, useTemplates } from './api';
+import { CustomThumb } from '@/features/designer/CustomThumb';
+import { NewDesignDialog } from '@/features/designer/NewDesignDialog';
+import { useDeleteTemplate, useDuplicateTemplate, useSaveTemplate, useTemplates } from './api';
 
 type Input = z.input<typeof createTemplateSchema>;
 type Output = z.output<typeof createTemplateSchema>;
@@ -61,6 +64,7 @@ const LAYOUT_LABELS: Record<TemplateLayout, string> = {
   CLASSIC: 'Classic',
   MODERN: 'Modern',
   MINIMAL: 'Minimal',
+  CUSTOM: 'Custom design',
 };
 
 /** Small schematic of the layout in the template's colours. */
@@ -82,7 +86,7 @@ function Thumbnail({
         >
           <div className="h-[4%] w-1/3 rounded-full" style={{ background: accent }} />
           <div className="h-[10%] w-1/2 rounded-sm" style={{ background: primary }} />
-          <div className="h-[4%] w-2/5 rounded-full bg-slate-200" />
+          <div className="h-[4%] w-2/5 rounded-full bg-muted" />
         </div>
       )}
       {layout === 'MODERN' && (
@@ -91,7 +95,7 @@ function Thumbnail({
           <div className="absolute inset-y-0 left-[6%] w-[1.2%]" style={{ background: accent }} />
           <div className="absolute top-[30%] left-[16%] flex w-3/5 flex-col gap-[0.6rem]">
             <div className="h-[0.7rem] w-4/5 rounded-sm" style={{ background: primary }} />
-            <div className="h-1.5 w-1/2 rounded-full bg-slate-200" />
+            <div className="h-1.5 w-1/2 rounded-full bg-muted" />
           </div>
         </>
       )}
@@ -102,7 +106,7 @@ function Thumbnail({
             className="mt-3 h-[0.6rem] w-4/5 rounded-sm"
             style={{ background: primary, opacity: 0.85 }}
           />
-          <div className="h-1.5 w-1/2 rounded-full bg-slate-200" />
+          <div className="h-1.5 w-1/2 rounded-full bg-muted" />
         </div>
       )}
     </div>
@@ -224,7 +228,7 @@ function TemplateDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {TEMPLATE_LAYOUTS.map((l) => (
+                      {TEMPLATE_LAYOUTS.filter((l) => l !== 'CUSTOM').map((l) => (
                         <SelectItem key={l} value={l}>
                           {LAYOUT_LABELS[l]}
                         </SelectItem>
@@ -363,6 +367,20 @@ export function TemplatesPage() {
   const query = useTemplates();
   const save = useSaveTemplate();
   const remove = useDeleteTemplate();
+  const duplicateMut = useDuplicateTemplate();
+  const [starters, setStarters] = useState(false);
+  const navigate = useNavigate();
+  /** A built-in designer template: copy it, then open the copy in the designer */
+  const customizeCopy = (t: Template) =>
+    duplicateMut.mutate(t.id, {
+      onSuccess: (copy) => void navigate(`/templates/${copy.id}/design`),
+      onError: (e) => toast.error(errorMessage(e)),
+    });
+  const duplicate = (t: Template) =>
+    duplicateMut.mutate(t.id, {
+      onSuccess: () => toast.success(`Duplicated “${t.name}”`),
+      onError: (e) => toast.error(errorMessage(e)),
+    });
   const [dialog, setDialog] = useState<{
     template: Template | null;
     copyFrom: Template | null;
@@ -382,12 +400,17 @@ export function TemplatesPage() {
     <>
       <PageHeader
         title="Templates"
-        description="Certificate designs. Built-in templates are read-only; create your own to add colours, a heading and signatories."
+        description="Certificate designs. Built-in templates are read-only; use “Customize a copy” to edit one, or create your own."
         actions={
           isAdmin && (
-            <Button onClick={() => setDialog({ template: null, copyFrom: null })}>
-              <Plus /> New template
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setStarters(true)}>
+                <Plus /> Custom design
+              </Button>
+              <Button onClick={() => setDialog({ template: null, copyFrom: null })}>
+                <Plus /> New template
+              </Button>
+            </div>
           )
         }
       />
@@ -411,11 +434,15 @@ export function TemplatesPage() {
                 t.isDefault && 'ring-1 ring-teal/40',
               )}
             >
-              <Thumbnail
-                layout={t.layout}
-                primary={t.config.primaryColor}
-                accent={t.config.accentColor}
-              />
+              {t.layout === 'CUSTOM' ? (
+                <CustomThumb design={t.design} />
+              ) : (
+                <Thumbnail
+                  layout={t.layout}
+                  primary={t.config.primaryColor}
+                  accent={t.config.accentColor}
+                />
+              )}
               <div className="flex items-start justify-between gap-2 px-1 pt-3">
                 <div className="min-w-0">
                   <h2 className="truncate text-sm font-medium">{t.name}</h2>
@@ -447,16 +474,31 @@ export function TemplatesPage() {
                       <>
                         {t.isSystem ? (
                           <DropdownMenuItem
-                            onSelect={() => setDialog({ template: null, copyFrom: t })}
+                            onSelect={() =>
+                              t.layout === 'CUSTOM'
+                                ? customizeCopy(t)
+                                : setDialog({ template: null, copyFrom: t })
+                            }
                           >
                             <Copy /> Customize a copy
                           </DropdownMenuItem>
                         ) : (
                           <>
-                            <DropdownMenuItem
-                              onSelect={() => setDialog({ template: t, copyFrom: null })}
-                            >
-                              <Pencil /> Edit
+                            {t.layout === 'CUSTOM' ? (
+                              <DropdownMenuItem asChild>
+                                <Link to={`/templates/${t.id}/design`}>
+                                  <Pencil /> Open designer
+                                </Link>
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem
+                                onSelect={() => setDialog({ template: t, copyFrom: null })}
+                              >
+                                <Pencil /> Edit
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem onSelect={() => duplicate(t)}>
+                              <Copy /> Duplicate
                             </DropdownMenuItem>
                             {!t.isDefault && (
                               <DropdownMenuItem onSelect={() => setDefault(t)}>
@@ -484,6 +526,7 @@ export function TemplatesPage() {
         </ul>
       )}
 
+      <NewDesignDialog open={starters} onOpenChange={setStarters} />
       {dialog && (
         <TemplateDialog
           open

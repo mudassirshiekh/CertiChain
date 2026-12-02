@@ -1,7 +1,9 @@
+import { PasswordInput } from '@/components/ui/password-input';
 import { acceptInvitationSchema, PASSWORD_MIN_LENGTH } from '@certichain/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MailX } from 'lucide-react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -17,6 +19,8 @@ import { AuthLayout } from '@/layouts/AuthLayout';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { Me, PublicInvitation } from '@/lib/types';
+import { MetaMaskPanel } from '@/features/wallet/MetaMaskPanel';
+import { SignInMethodChoice, type SignInMethod } from '@/features/wallet/SignInMethodChoice';
 import { useSetSession } from './auth';
 
 type Values = z.input<typeof acceptInvitationSchema>;
@@ -39,14 +43,16 @@ export function AcceptInvitePage() {
     resolver: zodResolver(acceptInvitationSchema),
     defaultValues: { name: '', password: '' },
   });
+  const [method, setMethod] = useState<SignInMethod>('password');
+  const onAccepted = (me: Me) => {
+    setSession(me);
+    toast.success(`Welcome to ${me.institution?.name ?? 'CertiChain'}`);
+    navigate('/dashboard', { replace: true });
+  };
   const accept = useMutation({
     mutationFn: (values: Values) =>
       api.post<Me>(`/api/auth/invitations/${encodeURIComponent(token)}/accept`, values),
-    onSuccess: (me) => {
-      setSession(me);
-      toast.success(`Welcome to ${me.institution?.name ?? 'CertiChain'}`);
-      navigate('/dashboard', { replace: true });
-    },
+    onSuccess: onAccepted,
     onError: (err) => applyApiErrors(err, form.setError),
   });
 
@@ -93,7 +99,15 @@ export function AcceptInvitePage() {
         </>
       }
     >
-      <form onSubmit={form.handleSubmit((v) => accept.mutate(v))} noValidate className="grid gap-4">
+      <form
+        onSubmit={(e) =>
+          method === 'password'
+            ? void form.handleSubmit((v) => accept.mutate(v))(e)
+            : e.preventDefault()
+        }
+        noValidate
+        className="grid gap-4"
+      >
         <FormError
           message={
             accept.isError && !form.formState.errors.name && !form.formState.errors.password
@@ -107,17 +121,47 @@ export function AcceptInvitePage() {
         <Field label="Full name" error={errors.name?.message}>
           <Input autoComplete="name" autoFocus {...form.register('name')} />
         </Field>
-        <Field
-          label="Choose a password"
-          error={errors.password?.message}
-          hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
-        >
-          <Input type="password" autoComplete="new-password" {...form.register('password')} />
-        </Field>
-        <Button type="submit" className="mt-1 h-9" disabled={accept.isPending}>
-          {accept.isPending ? 'Creating your account…' : 'Accept invitation'}
-        </Button>
+        <SignInMethodChoice value={method} onChange={setMethod} />
+        {method === 'password' ? (
+          <>
+            <Field
+              label="Choose a password"
+              error={errors.password?.message}
+              hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
+            >
+              <PasswordInput autoComplete="new-password" {...form.register('password')} />
+            </Field>
+            <Button type="submit" variant="brand" className="mt-1 h-10" disabled={accept.isPending}>
+              {accept.isPending ? 'Creating your account…' : 'Accept invitation'}
+            </Button>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            You’ll sign in by signing a message with MetaMask. Your role comes from this invitation
+            only.
+          </p>
+        )}
       </form>
+      {method === 'wallet' && (
+        <MetaMaskPanel
+          className="mt-4"
+          purpose="SIGNUP"
+          actionLabel="Accept with MetaMask"
+          beforeStart={() => form.trigger('name')}
+          onProof={async (proof) => {
+            try {
+              const me = await api.post<Me>(
+                `/api/auth/invitations/${encodeURIComponent(token)}/accept-wallet`,
+                { name: form.getValues('name'), proof },
+              );
+              onAccepted(me);
+            } catch (err) {
+              applyApiErrors(err, form.setError);
+              throw err;
+            }
+          }}
+        />
+      )}
     </AuthLayout>
   );
 }

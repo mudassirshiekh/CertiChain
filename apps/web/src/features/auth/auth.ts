@@ -41,7 +41,11 @@ export function useAuth() {
 
 /** Where a signed-in user lands by default. */
 export const homePathFor = (me: Me | null) =>
-  me?.user.role === 'PLATFORM_ADMIN' ? '/admin/institutions' : '/dashboard';
+  me?.user.role === 'PLATFORM_ADMIN'
+    ? '/admin/institutions'
+    : me?.user.role === 'STUDENT'
+      ? '/student'
+      : '/dashboard';
 
 export function useLogin() {
   const qc = useQueryClient();

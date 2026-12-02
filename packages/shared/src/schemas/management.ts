@@ -14,6 +14,12 @@ export const updateInstitutionSchema = z
     name: institutionNameSchema.optional(),
     contactEmail: emailSchema.optional(),
     website: z.union([websiteSchema, z.null()]).optional(),
+    /** Public profile text (shown only when the profile is published) */
+    description: z.union([z.string().trim().max(1000), z.null()]).optional(),
+    /** Publish or unpublish the public profile page */
+    publicProfileEnabled: z.boolean().optional(),
+    /** Required when publishing: the admin confirms what becomes public */
+    acknowledgePublic: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), 'Provide at least one field');
 export type UpdateInstitutionInput = z.infer<typeof updateInstitutionSchema>;

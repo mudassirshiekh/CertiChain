@@ -1,0 +1,8 @@
+{
+  "CertiChainRegistryV2Module": {
+    "admin": "0xYOUR_ADMIN_WALLET_ADDRESS",
+    "relayer": "0xYOUR_RELAYER_HOT_WALLET_ADDRESS",
+    "issuerManager": "0xYOUR_ISSUER_MANAGER_WALLET_ADDRESS",
+    "attester": "0xYOUR_ATTESTER_SIGNING_KEY_ADDRESS"
+  }
+}

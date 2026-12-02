@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, Copy, Search, X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -75,6 +75,8 @@ export function SearchInput({
   label?: string;
 }) {
   const [draft, setDraft] = useState(value);
+  // The last text handed to onChange, so a blur-flush and the debounce timer never both send it
+  const sent = useRef(value);
   // Follow external changes (e.g. 'Clear filters') by adjusting state during render, not in an effect
   const [synced, setSynced] = useState(value);
   if (value !== synced) {
@@ -82,8 +84,15 @@ export function SearchInput({
     setDraft(value);
   }
   useEffect(() => {
-    if (draft === value) return;
-    const t = setTimeout(() => onChange(draft.trim()), 300);
+    sent.current = value; // the URL now holds this text (or was changed from outside)
+  }, [value]);
+  useEffect(() => {
+    if (draft === value || draft.trim() === sent.current) return;
+    const t = setTimeout(() => {
+      if (draft.trim() === sent.current) return; // already applied by the blur
+      sent.current = draft.trim();
+      onChange(draft.trim());
+    }, 300);
     return () => clearTimeout(t);
   }, [draft, value, onChange]);
 
@@ -99,6 +108,13 @@ export function SearchInput({
         value={draft}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
+        // Apply a typed search the moment focus leaves the box. Otherwise the 300 ms debounce could
+        // fire while a click on a row is still navigating and cancel that navigation.
+        onBlur={() => {
+          if (draft.trim() === sent.current) return;
+          sent.current = draft.trim();
+          onChange(draft.trim());
+        }}
         className="pr-8 pl-8"
       />
       {draft && (
@@ -108,6 +124,7 @@ export function SearchInput({
           className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
           onClick={() => {
             setDraft('');
+            sent.current = '';
             onChange('');
           }}
         >

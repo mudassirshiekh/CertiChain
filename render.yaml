@@ -1,0 +1,70 @@
+# Render Blueprint for the CertiChain API + blockchain worker (one always-on process) and its database.
+# NOT applied automatically: it only takes effect when you create a Blueprint from the GitHub repo in Render.
+# Why not Vercel: the API runs a background anchoring worker and hourly housekeeping inside the process,
+# which serverless functions cannot do. Why a paid instance: free web services sleep after 15 minutes
+# (the worker would stop) and cannot reach SMTP ports. Prices change: confirm them on render.com/pricing.
+# Every `sync: false` value is a secret or a per-deployment value that you type in the Render dashboard.
+# Full checklist and explanations: docs/implementation/w20-deployment.md
+databases:
+  - name: certichain-db
+    plan: basic-256mb
+    databaseName: certichain
+    postgresMajorVersion: '16'
+    ipAllowList: [] # private network only; nothing on the public internet can connect
+
+services:
+  - type: web
+    name: certichain-api
+    runtime: node
+    plan: starter
+    region: frankfurt # keep the API and database in the same region
+    rootDir: .
+    buildCommand: npm ci --include=dev && npm run build -w @certichain/api
+    preDeployCommand: cd apps/api && npx prisma migrate deploy && npx prisma db seed
+    startCommand: npm run start -w @certichain/api
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - { key: NODE_VERSION, value: '22' }
+      - { key: NODE_ENV, value: production }
+      - key: DATABASE_URL
+        fromDatabase: { name: certichain-db, property: connectionString }
+      # --- public address: the Vercel production domain (printed in PDFs and emails; decide it BEFORE issuing)
+      - { key: WEB_ORIGIN, sync: false }
+      - { key: APP_URL, sync: false }
+      # Vercel proxies /api to this service: client -> Vercel -> Render = two proxies in front of Express
+      - { key: TRUST_PROXY_HOPS, value: '2' }
+      - { key: VERIFICATION_IP_HMAC_SECRET, sync: false }
+      # --- first platform administrator (created by the seed; choose a strong password)
+      - { key: SEED_ADMIN_EMAIL, sync: false }
+      - { key: SEED_ADMIN_PASSWORD, sync: false }
+      # --- email (real SMTP delivery)
+      - { key: MAIL_TRANSPORT, value: smtp }
+      - { key: SMTP_HOST, sync: false }
+      - { key: SMTP_PORT, value: '587' }
+      - { key: SMTP_SECURE, value: 'false' }
+      - { key: SMTP_REQUIRE_TLS, value: 'true' }
+      - { key: SMTP_USER, sync: false }
+      - { key: SMTP_PASSWORD, sync: false }
+      - { key: MAIL_FROM, sync: false }
+      # --- blockchain: BNB Smart Chain Testnet (chain 97). Registry roles are described in the deployment doc
+      - { key: CHAIN_ID, value: '97' }
+      - { key: CHAIN_RPC_URL, sync: false }
+      - { key: REGISTRY_ADDRESS, sync: false }
+      - { key: REGISTRY_DEPLOY_BLOCK, sync: false }
+      - { key: ISSUER_PRIVATE_KEY, sync: false }
+      - { key: ATTESTER_PRIVATE_KEY, sync: false }
+      - { key: LOGS_RPC_URL, sync: false }
+      - { key: WALLET_SIGNING_ENABLED, value: 'true' }
+      - { key: WALLET_AUTH_CHAIN_IDS, value: '97' }
+      # --- Demo Mode + sandbox registry (all SANDBOX_* values and the manager key, or none)
+      - { key: DEMO_MODE_ENABLED, value: 'true' }
+      - { key: DEMO_AUTO_AUTHORIZE_WALLETS, value: 'false' }
+      - { key: DEMO_AUTHORIZER_PRIVATE_KEY, sync: false }
+      - { key: SANDBOX_CHAIN_ID, value: '97' }
+      - { key: SANDBOX_RPC_URL, sync: false }
+      - { key: SANDBOX_LOGS_RPC_URL, sync: false }
+      - { key: SANDBOX_REGISTRY_ADDRESS, sync: false }
+      - { key: SANDBOX_REGISTRY_DEPLOY_BLOCK, sync: false }
+      - { key: SANDBOX_ISSUER_PRIVATE_KEY, sync: false }
+      - { key: SANDBOX_ATTESTER_PRIVATE_KEY, sync: false }

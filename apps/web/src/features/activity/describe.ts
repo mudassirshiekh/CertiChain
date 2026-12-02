@@ -1,3 +1,5 @@
+import { shortAddress } from '@certichain/shared';
+import { humanize } from '@/lib/format';
 import type { AuditLog } from '@/lib/types';
 
 const LABELS: Record<string, string> = {
@@ -28,9 +30,21 @@ const LABELS: Record<string, string> = {
   CERTIFICATE_REVOCATION_ANCHORED: 'Revocation recorded on the blockchain',
   BATCH_VALIDATED: 'Validated a CSV upload',
   BATCH_CONFIRMED: 'Confirmed a bulk issuance',
+  AUTH_WALLET_LOGIN_SUCCEEDED: 'Signed in with MetaMask',
+  AUTH_WALLET_LOGIN_FAILED: 'Failed MetaMask sign-in attempt',
+  AUTH_PASSWORD_SET: 'Set a password',
+  WALLET_LINKED: 'Linked a wallet',
+  WALLET_UNLINKED: 'Unlinked a wallet',
+  WALLET_PERMISSION_REQUESTED: 'Requested wallet authorisation',
+  WALLET_PERMISSION_CHANGED: 'Wallet authorisation changed',
+  INSTITUTION_DEMO_APPROVED: 'Demo institution approved automatically',
+  INSTITUTION_SIGNING_MODE_CHANGED: 'Changed the signing method',
+  INSTITUTION_SUSPENSION_SYNCED: 'Synced suspension with the blockchain',
+  CERTIFICATE_ATTESTATION_ISSUED: 'Prepared a wallet-signed certificate',
+  CERTIFICATE_SIGNATURE_SUBMITTED: 'Wallet signature submitted',
 };
 
-export const actionLabel = (action: string) => LABELS[action] ?? action;
+export const actionLabel = (action: string) => LABELS[action] ?? humanize(action);
 export const AUDIT_ACTION_LABELS = LABELS;
 
 /** Short, human detail for an audit entry (never shows secrets; the API never stores them). */
@@ -69,7 +83,21 @@ export function describeAudit(log: AuditLog): string | null {
         ? `${s('from')?.toLowerCase()} → ${s('to')?.toLowerCase()}${s('reason') ? ` · ${s('reason')}` : ''}`
         : null;
     case 'AUTH_LOGIN_FAILED':
-      return s('reason') === 'UNKNOWN_EMAIL' ? 'Unknown email' : 'Wrong password';
+      return s('reason') === 'UNKNOWN_EMAIL'
+        ? 'Unknown email'
+        : s('reason') === 'NO_PASSWORD'
+          ? 'Password used on a wallet-only account'
+          : 'Wrong password';
+    case 'AUTH_WALLET_LOGIN_SUCCEEDED':
+    case 'WALLET_LINKED':
+    case 'WALLET_UNLINKED':
+      return s('address') ? shortAddress(s('address')!) : null;
+    case 'AUTH_WALLET_LOGIN_FAILED':
+      return (
+        [s('address') && shortAddress(s('address')!), s('reason')?.toLowerCase().replace(/_/g, ' ')]
+          .filter(Boolean)
+          .join(' · ') || null
+      );
     default:
       return null;
   }

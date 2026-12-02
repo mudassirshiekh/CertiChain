@@ -1,6 +1,6 @@
 import { createRecipientSchema } from '@certichain/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MoreHorizontal, Pencil, Plus, SearchX, Trash2, Users } from 'lucide-react';
+import { KeyRound, MoreHorizontal, Pencil, Plus, SearchX, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router';
@@ -41,6 +41,7 @@ import { errorMessage, isApiError } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
 import type { Recipient } from '@/lib/types';
 import { useUrlState } from '@/lib/useUrlState';
+import { ClaimInvitationDialog } from '@/features/student/ClaimInvitationDialog';
 import { useDeleteRecipient, useRecipients, useSaveRecipient } from './api';
 
 const PAGE_SIZE = 20;
@@ -155,6 +156,7 @@ export function RecipientsPage() {
   const [editing, setEditing] = useState<Recipient | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState<Recipient | null>(null);
+  const [claiming, setClaiming] = useState<Recipient | null>(null);
 
   const openNew = () => {
     setEditing(null);
@@ -270,6 +272,9 @@ export function RecipientsPage() {
                               </DropdownMenuItem>
                               {isAdmin && (
                                 <>
+                                  <DropdownMenuItem onSelect={() => setClaiming(r)}>
+                                    <KeyRound /> Claim link
+                                  </DropdownMenuItem>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
                                     variant="destructive"
@@ -302,6 +307,7 @@ export function RecipientsPage() {
       </Panel>
 
       <RecipientDialog recipient={editing} open={dialogOpen} onOpenChange={setDialogOpen} />
+      <ClaimInvitationDialog recipient={claiming} onClose={() => setClaiming(null)} />
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}

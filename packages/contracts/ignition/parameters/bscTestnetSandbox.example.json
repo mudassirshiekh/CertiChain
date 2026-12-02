@@ -1,0 +1,8 @@
+{
+  "CertiChainRegistryV2SandboxModule": {
+    "admin": "0xYOUR_SANDBOX_ADMIN_WALLET_ADDRESS",
+    "relayer": "0xYOUR_SANDBOX_RELAYER_WALLET_ADDRESS",
+    "issuerManager": "0xYOUR_SANDBOX_AUTHORIZER_WALLET_ADDRESS",
+    "attester": "0xYOUR_SANDBOX_ATTESTER_WALLET_ADDRESS"
+  }
+}

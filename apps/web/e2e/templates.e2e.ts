@@ -20,23 +20,22 @@ test('preview opens the rendered template PDF', async ({ page }) => {
   await popup.close();
 });
 
-test('customize a built-in template, then delete the copy', async ({ page }) => {
-  const name = `Classic ${uid()}`;
+test('customize a built-in template into an editable copy, then delete the copy', async ({
+  page,
+}) => {
   await page.goto('/templates');
   await page.getByRole('button', { name: 'Actions for Classic', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Customize a copy' }).click();
 
-  const dialog = page.getByRole('dialog', { name: 'New template' });
-  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Classic (custom)');
-  await dialog.getByLabel('Name', { exact: true }).fill('');
-  await dialog.getByRole('button', { name: 'Create template' }).click();
-  await expect(dialog.getByLabel('Name', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  // Built-in designs are full designs now: the copy opens straight in the designer
+  await expect(page).toHaveURL(/\/templates\/[0-9a-f-]+\/design$/);
+  const field = page.getByLabel('Template name');
+  const name = `Classic ${uid()}`;
+  await field.fill(name);
+  await page.getByRole('button', { name: /Save design/ }).click();
+  await expect(page.getByText(/All changes saved/).first()).toBeVisible();
 
-  await dialog.getByLabel('Name', { exact: true }).fill(name);
-  await dialog.getByLabel('Heading').fill('Certificate of Completion');
-  await dialog.getByRole('button', { name: 'Create template' }).click();
-  await expect(dialog).toBeHidden();
-
+  await page.goto('/templates');
   const card = page.getByRole('listitem').filter({ hasText: name });
   await expect(card).toBeVisible();
 

@@ -1,7 +1,7 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { env, isProduction } from '../../config/env';
 import { prisma, type Db } from '../../db/prisma';
-import type { InstitutionStatus, Role, UserStatus } from '../../generated/prisma/enums';
+import type { AuthMethod, InstitutionStatus, Role, UserStatus } from '../../generated/prisma/enums';
 import { requestContext } from '../../lib/http';
 import { generateToken, sha256Hex } from '../../lib/security';
 
@@ -13,6 +13,11 @@ const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export interface AuthContext {
   sessionId: string;
+  /** When the user last proved their identity for this session (sign-in time). */
+  authenticatedAt: Date;
+  authMethod: AuthMethod;
+  /** Lower-case wallet address for wallet sessions. */
+  walletAddress: string | null;
   user: {
     id: string;
     name: string;
@@ -21,7 +26,13 @@ export interface AuthContext {
     status: UserStatus;
     institutionId: string | null;
   };
-  institution: { id: string; name: string; slug: string; status: InstitutionStatus } | null;
+  institution: {
+    id: string;
+    name: string;
+    slug: string;
+    status: InstitutionStatus;
+    isDemo: boolean;
+  } | null;
 }
 
 const cookieOptions = (): CookieOptions => ({
@@ -31,14 +42,25 @@ const cookieOptions = (): CookieOptions => ({
   path: '/',
 });
 
-export async function createSession(db: Db, userId: string, req: Request): Promise<string> {
+export type SessionAuth = { method: 'PASSWORD' } | { method: 'WALLET'; walletAddress: string };
+
+export async function createSession(
+  db: Db,
+  userId: string,
+  req: Request,
+  auth: SessionAuth = { method: 'PASSWORD' },
+): Promise<string> {
   const token = generateToken();
   const { ipAddress, userAgent } = requestContext(req);
+  const now = new Date();
   await db.session.create({
     data: {
       tokenHash: sha256Hex(token),
       userId,
-      expiresAt: new Date(Date.now() + env.SESSION_TTL_HOURS * HOUR),
+      expiresAt: new Date(now.getTime() + env.SESSION_TTL_HOURS * HOUR),
+      authenticatedAt: now,
+      authMethod: auth.method,
+      walletAddress: auth.method === 'WALLET' ? auth.walletAddress.toLowerCase() : null,
       ipAddress,
       userAgent,
     },
@@ -72,7 +94,9 @@ export async function resolveSession(token: string): Promise<AuthContext | null>
           role: true,
           status: true,
           institutionId: true,
-          institution: { select: { id: true, name: true, slug: true, status: true } },
+          institution: {
+            select: { id: true, name: true, slug: true, status: true, isDemo: true },
+          },
         },
       },
     },
@@ -95,7 +119,14 @@ export async function resolveSession(token: string): Promise<AuthContext | null>
     await prisma.session.update({ where: { id: session.id }, data: { lastUsedAt: new Date() } });
   }
 
-  return { sessionId: session.id, user, institution };
+  return {
+    sessionId: session.id,
+    authenticatedAt: session.authenticatedAt,
+    authMethod: session.authMethod,
+    walletAddress: session.walletAddress,
+    user,
+    institution,
+  };
 }
 
 export async function revokeUserSessions(db: Db, userId: string, exceptSessionId?: string) {
@@ -103,6 +134,27 @@ export async function revokeUserSessions(db: Db, userId: string, exceptSessionId
     where: { userId, ...(exceptSessionId && { id: { not: exceptSessionId } }) },
   });
 }
+
+/** Ends the sessions that were established with this wallet (e.g. after unlinking it). */
+export async function revokeWalletSessions(
+  db: Db,
+  userId: string,
+  walletAddress: string,
+  exceptSessionId?: string,
+) {
+  const { count } = await db.session.deleteMany({
+    where: {
+      userId,
+      walletAddress: walletAddress.toLowerCase(),
+      ...(exceptSessionId && { id: { not: exceptSessionId } }),
+    },
+  });
+  return count;
+}
+
+/** True when the session's sign-in happened within RECENT_AUTH_MINUTES (step-up check). */
+export const isRecentlyAuthenticated = (auth: AuthContext) =>
+  Date.now() - auth.authenticatedAt.getTime() <= env.RECENT_AUTH_MINUTES * 60_000;
 
 export async function deleteExpiredSessions() {
   const idleCutoff = new Date(Date.now() - env.SESSION_IDLE_TIMEOUT_HOURS * HOUR);

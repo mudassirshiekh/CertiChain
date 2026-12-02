@@ -1,14 +1,15 @@
+import { queueVerificationEmail } from '../auth/email.service';
 import type { AcceptInvitationInput, CreateInvitationInput } from '@certichain/shared';
 import type { Request } from 'express';
 import { env } from '../../config/env';
-import { prisma } from '../../db/prisma';
+import { prisma, type Db } from '../../db/prisma';
 import type { Prisma } from '../../generated/prisma/client';
 import { conflict, gone, notFound } from '../../lib/errors';
 import { paginate } from '../../lib/http';
 import { generateToken, hashPassword, sha256Hex } from '../../lib/security';
 import { recordAudit } from '../audit/audit.service';
 import { assertEmailAvailable } from '../auth/auth.service';
-import { BLOCKED_INSTITUTION_STATUSES, createSession } from '../auth/session';
+import { BLOCKED_INSTITUTION_STATUSES, createSession, type SessionAuth } from '../auth/session';
 import { invitationSelect, invitationState, userSelect } from '../selects';
 
 type InvitationStatusFilter = 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
@@ -118,7 +119,7 @@ export async function revokeInvitation(id: string, req: Request) {
   });
 }
 
-async function findUsableInvitation(token: string) {
+export async function findUsableInvitation(token: string) {
   const invitation = await prisma.invitation.findUnique({
     where: { tokenHash: sha256Hex(token) },
     include: { institution: { select: { id: true, name: true, status: true } } },
@@ -150,8 +151,24 @@ export async function acceptInvitation(token: string, input: AcceptInvitationInp
   const invitation = await findUsableInvitation(token);
   await assertEmailAvailable(invitation.email);
   const passwordHash = await hashPassword(input.password);
+  return createInvitedUser(invitation, input.name, passwordHash, req, { method: 'PASSWORD' });
+}
 
-  return prisma.$transaction(async (tx) => {
+/**
+ * Accepts an invitation and creates the invited user, shared by password and wallet sign-up.
+ * The role always comes from the invitation, never from how the user proves their identity.
+ * `passwordHash` is null for wallet-secured accounts; `withinTransaction` adds the caller's
+ * records (e.g. the verified wallet) atomically.
+ */
+export async function createInvitedUser(
+  invitation: Awaited<ReturnType<typeof findUsableInvitation>>,
+  name: string,
+  passwordHash: string | null,
+  req: Request,
+  sessionAuth: SessionAuth,
+  withinTransaction?: (tx: Db, userId: string) => Promise<void>,
+) {
+  const result = await prisma.$transaction(async (tx) => {
     // Conditional update guards against the same link being accepted twice concurrently
     const claimed = await tx.invitation.updateMany({
       where: { id: invitation.id, acceptedAt: null, revokedAt: null },
@@ -162,7 +179,7 @@ export async function acceptInvitation(token: string, input: AcceptInvitationInp
     const user = await tx.user.create({
       data: {
         institutionId: invitation.institutionId,
-        name: input.name,
+        name,
         email: invitation.email,
         passwordHash,
         role: invitation.role,
@@ -176,10 +193,13 @@ export async function acceptInvitation(token: string, input: AcceptInvitationInp
       institutionId: invitation.institutionId,
       entityType: 'invitation',
       entityId: invitation.id,
-      metadata: { role: invitation.role },
+      metadata: { role: invitation.role, method: sessionAuth.method },
       req,
     });
-    const sessionToken = await createSession(tx, user.id, req);
+    await withinTransaction?.(tx, user.id);
+    const sessionToken = await createSession(tx, user.id, req, sessionAuth);
     return { user, token: sessionToken };
   });
+  queueVerificationEmail(result.user.id);
+  return result;
 }

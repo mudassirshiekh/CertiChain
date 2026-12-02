@@ -19,10 +19,10 @@ export interface FakeRecord {
  * Simulates the registry contract's eth_call responses (ABI-encoded) for the given records.
  * Lets UI tests exercise the real decoding code in src/lib/chain.ts.
  */
-export function mockRegistry(records: FakeRecord[], opts: { fail?: boolean } = {}) {
+export function mockRegistry(records: FakeRecord[], opts: { fail?: boolean; rpc?: string } = {}) {
   const calls: string[] = [];
   server.use(
-    http.post(RPC, async ({ request }) => {
+    http.post(opts.rpc ?? RPC, async ({ request }) => {
       const body = (await request.json()) as { params: [{ data: string }] };
       const data = body.params[0].data.replace(/^0x/, '');
       calls.push(data);

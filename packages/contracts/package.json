@@ -9,9 +9,15 @@
     "coverage": "hardhat test --coverage",
     "typecheck": "tsc --noEmit",
     "node": "hardhat node",
-    "deploy:local": "hardhat ignition deploy ignition/modules/CertiChainRegistry.ts --network localhost",
-    "deploy:sepolia": "hardhat ignition deploy ignition/modules/CertiChainRegistry.ts --network sepolia --parameters ignition/parameters/sepolia.json --verify",
-    "export-abi": "hardhat build && node scripts/export-abi.ts"
+    "deploy:local": "hardhat ignition deploy ignition/modules/CertiChainRegistryV2.ts --network localhost",
+    "deploy:local:v1": "hardhat ignition deploy ignition/modules/CertiChainRegistry.ts --network localhost",
+    "deploy:sepolia": "hardhat ignition deploy ignition/modules/CertiChainRegistryV2.ts --network sepolia --parameters ignition/parameters/sepolia.json --verify",
+    "deploy:bsc-testnet-sandbox": "node scripts/sandbox.mjs deploy",
+    "deploy:bsc-testnet": "hardhat ignition deploy ignition/modules/CertiChainRegistryV2.ts --network bscTestnet --parameters ignition/parameters/bscTestnet.json --verify",
+    "export-abi": "hardhat build && node scripts/export-abi.ts",
+    "sandbox:params": "node scripts/sandbox.mjs params",
+    "sandbox:preflight": "node scripts/sandbox.mjs preflight",
+    "sandbox:fund": "node scripts/sandbox.mjs fund"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.6.1"

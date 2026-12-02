@@ -1,7 +1,14 @@
-import { CSV_COLUMNS, CSV_MAX_ROWS, CSV_REQUIRED_COLUMNS, csvRowSchema } from '@certichain/shared';
+import {
+  CSV_COLUMNS,
+  CSV_MAX_ROWS,
+  CSV_REQUIRED_COLUMNS,
+  csvRowSchema,
+  explorerTxUrl,
+} from '@certichain/shared';
 import { parse as parseCsv } from 'csv-parse/sync';
 import type { Request } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
+import { chainIdForTarget } from '../../blockchain/registries';
 import { prisma, type Db } from '../../db/prisma';
 import { Prisma } from '../../generated/prisma/client';
 import { fromDateOnly } from '../../lib/dates';
@@ -10,7 +17,12 @@ import { paginate } from '../../lib/http';
 import { generateCertificateCode, generateSalt } from '../../lib/ids';
 import { recordAudit } from '../audit/audit.service';
 import { computeDataHash, isUniqueViolation } from '../certificates/issuance';
-import { getUsableTemplate, resolveDefaultTemplate } from '../templates/templates.service';
+import {
+  getUsableTemplate,
+  resolveDefaultTemplate,
+  snapshotOf,
+  templateSelect,
+} from '../templates/templates.service';
 
 /** A validated batch must be confirmed within this window, or validated again. */
 export const BATCH_CONFIRM_WINDOW_MS = 24 * 3_600_000;
@@ -332,6 +344,13 @@ export async function confirmBatch(id: string, skipInvalid: boolean, req: Reques
         });
         const recipientId = new Map(recipients.map((r) => [r.email, r.id]));
 
+        // Pin the template as it is now: later edits never change these certificates
+        const snapshot = snapshotOf(
+          await tx.template.findUniqueOrThrow({
+            where: { id: batch.templateId },
+            select: templateSelect,
+          }),
+        );
         await tx.certificate.createMany({
           data: rows.map((r) => {
             const fields = {
@@ -351,6 +370,7 @@ export async function confirmBatch(id: string, skipInvalid: boolean, req: Reques
               institutionId,
               recipientId: recipientId.get(r.email)!,
               templateId: batch.templateId,
+              templateSnapshot: snapshot,
               issuedById: auth.user.id,
               batchId: id,
               batchRowNumber: r.row,
@@ -412,7 +432,57 @@ export async function getBatch(institutionId: string, id: string) {
   const certificates = { PENDING: 0, ISSUED: 0, FAILED: 0, REVOKED: 0 };
   for (const g of groups) certificates[g.status] = g._count._all;
   const { errors, ...rest } = batch;
-  return { ...serializeBatch(rest), errors: (errors ?? []) as unknown as RowError[], certificates };
+  return {
+    ...serializeBatch(rest),
+    errors: (errors ?? []) as unknown as RowError[],
+    certificates,
+    signing: await walletSigningProgress(institutionId, id),
+  };
+}
+
+/**
+ * Wallet-signed batches: one signature per chunk. Progress is derived from the chunks' own records
+ * (never from the browser), so a closed tab or another wallet of the institution can resume.
+ */
+async function walletSigningProgress(institutionId: string, batchId: string) {
+  const certs = await prisma.certificate.findMany({
+    where: { batchId, institutionId },
+    select: { id: true, status: true, fileHash: true },
+  });
+  const jobs = await prisma.blockchainJob.findMany({
+    where: {
+      institutionId,
+      signingMode: 'WALLET',
+      type: 'ISSUE_BATCH',
+      certificateIds: { hasSome: certs.map((c) => c.id) },
+    },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (jobs.length === 0) return null;
+  const inst = await prisma.institution.findUniqueOrThrow({
+    where: { id: institutionId },
+    select: { registryTarget: true },
+  });
+  const chainId = chainIdForTarget(inst.registryTarget);
+  const chunks = jobs.map((j) => ({
+    id: j.id,
+    status: j.status,
+    certificates: j.certificateIds.length,
+    txHash: j.txHash,
+    signerAddress: j.signerAddress,
+    explorerUrl: explorerTxUrl(chainId, j.txHash),
+    lastError: j.lastError,
+  }));
+  const count = (s: string) => chunks.filter((c) => c.status === s).length;
+  return {
+    chunks,
+    total: chunks.length,
+    awaiting: count('AWAITING_SIGNATURE'),
+    submitted: count('SUBMITTED'),
+    confirmed: count('CONFIRMED'),
+    /** Certificates whose documents are still being generated, so their chunk does not exist yet */
+    preparing: certs.filter((c) => c.status === 'PENDING' && !c.fileHash).length,
+  };
 }
 
 /** Recomputes a batch's progress from its certificates (called by the worker). */

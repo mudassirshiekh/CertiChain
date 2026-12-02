@@ -1,4 +1,6 @@
 import type { TemplateConfig, TemplateLayout } from '@certichain/shared';
+import { PAGE_SIZE } from '@certichain/shared';
+import { DesignedLayout, type DesignInputs } from './DesignedLayout';
 import { Document, Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 
 export interface CertificateView {
@@ -15,8 +17,12 @@ export interface CertificateView {
   qrDataUrl: string;
   layout: TemplateLayout;
   config: TemplateConfig;
+  /** Custom designer layout (layout === CUSTOM) */
+  designed?: DesignInputs | null;
   /** Marks template previews so they can never be mistaken for a real certificate. */
   preview?: boolean;
+  /** Sandbox institution: the document is labelled an unverified test record. */
+  demo?: boolean;
 }
 
 const INK = '#1f2937';
@@ -28,6 +34,17 @@ const base = StyleSheet.create({
   small: { fontSize: 8, color: MUTED },
   label: { fontSize: 7, color: MUTED, letterSpacing: 1.2, textTransform: 'uppercase' },
   value: { fontSize: 10, color: INK, marginTop: 2 },
+  demoBanner: {
+    position: 'absolute',
+    bottom: 14,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    fontSize: 9,
+    color: '#b91c1c',
+    fontFamily: 'Helvetica-Bold',
+    letterSpacing: 0.6,
+  },
   previewBand: {
     position: 'absolute',
     top: 260,
@@ -324,19 +341,31 @@ function Minimal({ view }: { view: CertificateView }) {
 const LAYOUTS = { CLASSIC: Classic, MODERN: Modern, MINIMAL: Minimal } as const;
 
 export function CertificateDocument({ view }: { view: CertificateView }) {
-  const Layout = LAYOUTS[view.layout];
+  const designed = view.layout === 'CUSTOM' ? (view.designed ?? null) : null;
+  const Layout = view.layout === 'CUSTOM' ? null : LAYOUTS[view.layout];
+  const page = designed ? PAGE_SIZE[designed.design.orientation] : null;
   return (
     <Document
       title={`Certificate ${view.code}`}
       author={view.institutionName}
-      subject={view.title}
+      subject={view.demo ? `${view.title} [DEMO - UNVERIFIED TEST RECORD]` : view.title}
       creator="CertiChain"
       producer="CertiChain"
-      keywords={`certichain ${view.code}`}
+      keywords={`certichain ${view.code}${view.demo ? ' demo unverified-test-record' : ''}`}
     >
-      <Page size="A4" orientation="landscape" style={{ fontFamily: 'Helvetica' }}>
-        <Layout view={view} />
+      <Page
+        size={page ? [page.w, page.h] : 'A4'}
+        orientation={page ? undefined : 'landscape'}
+        style={{ fontFamily: 'Helvetica' }}
+      >
+        {designed ? <DesignedLayout inputs={designed} /> : Layout ? <Layout view={view} /> : null}
         {view.preview && <Text style={base.previewBand}>PREVIEW · NOT VALID</Text>}
+        {view.demo && !view.preview && <Text style={base.previewBand}>DEMO · TEST RECORD</Text>}
+        {view.demo && (
+          <Text style={base.demoBanner}>
+            DEMO · UNVERIFIED TEST RECORD · NOT ISSUED BY A VERIFIED INSTITUTION
+          </Text>
+        )}
       </Page>
     </Document>
   );

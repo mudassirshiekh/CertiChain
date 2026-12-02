@@ -47,7 +47,58 @@ export const acceptInvitationSchema = z.object({
 });
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
+// ─────────────────────────────── Wallet (MetaMask) ───────────────────────────────
+
+/** 0x-prefixed EVM address, normalised to lower case for storage and comparison. */
+export const walletAddressSchema = z
+  .string({ error: 'Wallet address is required' })
+  .trim()
+  .regex(/^0x[0-9a-fA-F]{40}$/, 'Invalid wallet address')
+  .transform((v) => v.toLowerCase());
+
+export const walletChallengeSchema = z.object({
+  address: walletAddressSchema,
+  chainId: z.number({ error: 'Network is required' }).int().positive(),
+  purpose: z.enum(['LOGIN', 'SIGNUP', 'LINK']),
+});
+export type WalletChallengeInput = z.infer<typeof walletChallengeSchema>;
+
+/** A signed EIP-4361 message: exactly what the wallet signed, plus the 65-byte signature. */
+export const walletProofSchema = z.object({
+  message: z.string().min(1).max(2000),
+  signature: z
+    .string({ error: 'Signature is required' })
+    .regex(/^0x[0-9a-fA-F]{130}$/, 'Invalid signature'),
+});
+export type WalletProofInput = z.infer<typeof walletProofSchema>;
+
+/** Institution self-registration secured by a wallet instead of a password. */
+export const walletRegisterSchema = z.object({
+  proof: walletProofSchema,
+  institution: registerSchema.shape.institution,
+  admin: z.object({ name: personNameSchema, email: emailSchema }),
+});
+export type WalletRegisterInput = z.infer<typeof walletRegisterSchema>;
+
+/** Invitation acceptance secured by a wallet instead of a password. */
+export const walletAcceptInvitationSchema = z.object({
+  name: personNameSchema,
+  proof: walletProofSchema,
+});
+export type WalletAcceptInvitationInput = z.infer<typeof walletAcceptInvitationSchema>;
+
+/** First password for a wallet-only account (requires recent sign-in). */
+export const setPasswordSchema = z.object({ newPassword: passwordSchema });
+export type SetPasswordInput = z.infer<typeof setPasswordSchema>;
+
 /** Invitation tokens are 32 random bytes encoded as base64url (43 chars). */
 export const invitationTokenSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid invitation link');
+
+// ── Email verification and recovery ──
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+export const tokenParamSchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid link'),
+});
+export const resetPasswordSchema = tokenParamSchema.extend({ password: passwordSchema });

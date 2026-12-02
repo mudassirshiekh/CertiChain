@@ -1,7 +1,9 @@
 import { screen } from '@testing-library/react';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
 import { mockRegistry } from '@/test/chain-mock';
+import { API, server } from '@/test/server';
 import { renderApp } from '@/test/render';
 import { VerifyPage } from './VerifyPage';
 
@@ -78,5 +80,37 @@ describe('public verification', () => {
     expect(
       await screen.findByText('This PDF belongs to a different certificate'),
     ).toBeInTheDocument();
+  });
+
+  it('shows the Demo warning on a PDF check of a sandbox certificate (and not on a real one)', async () => {
+    mockRegistry([{ code: CODE, fileHash: pdfHash, issuedAt: 1_780_000_000 }]);
+    const answer = (demo: boolean) =>
+      server.use(
+        http.get(API(`/api/public/verify/files/${pdfHash}`), () =>
+          HttpResponse.json({ certificate: { demo } }),
+        ),
+      );
+    answer(true);
+    const first = renderVerify('/verify');
+    await first.user.click(screen.getByRole('tab', { name: 'PDF file' }));
+    await first.user.upload(
+      screen.getByLabelText('Choose certificate PDF'),
+      new File([pdfBytes], 'cert.pdf', { type: 'application/pdf' }),
+    );
+    expect(await screen.findByText('Authentic and unmodified')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Demo record: issued by an unverified sandbox institution/),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    answer(false);
+    const second = renderVerify('/verify');
+    await second.user.click(screen.getByRole('tab', { name: 'PDF file' }));
+    await second.user.upload(
+      screen.getByLabelText('Choose certificate PDF'),
+      new File([pdfBytes], 'cert.pdf', { type: 'application/pdf' }),
+    );
+    expect(await screen.findByText('Authentic and unmodified')).toBeInTheDocument();
+    expect(screen.queryByText(/Demo record/)).not.toBeInTheDocument();
   });
 });

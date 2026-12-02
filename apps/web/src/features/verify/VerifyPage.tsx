@@ -1,3 +1,4 @@
+import { SiteHeader } from '@/components/layout/SiteHeader';
 import { CERTIFICATE_CODE_REGEX, certIdHash as certIdHashOf } from '@certichain/shared';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -15,7 +16,6 @@ import {
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { HashValue } from '@/components/controls';
-import { Logo } from '@/components/logo';
 import { DetailItem } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,13 +23,18 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  chainSettings,
+  chainRegistries,
   lookupByCode,
   lookupByFileHash,
+  settingsForRegistry,
   sha256File,
   type ChainSettings,
   type OnchainRecord,
 } from '@/lib/chain';
+import { SecurityAnalysisPanel } from '@/features/analysis/SecurityAnalysis';
+import { LifecycleTimeline } from '@/features/proof/LifecycleTimeline';
+import { ProofExplorer } from '@/features/proof/ProofExplorer';
+import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -47,7 +52,7 @@ function ResultCard({
   children?: ReactNode;
 }) {
   const styles: Record<Tone, string> = {
-    valid: 'border-[oklch(0.85_0.06_185)] bg-teal-soft',
+    valid: 'border-teal-ink/25 bg-teal-soft',
     revoked: 'border-destructive/25 bg-red-soft',
     invalid: 'border-destructive/25 bg-red-soft',
     unknown: 'border-border bg-muted/50',
@@ -99,7 +104,102 @@ function RecordDetails({ record, settings }: { record: OnchainRecord; settings: 
   );
 }
 
-function CodeResult({ code, settings }: { code: string; settings: ChainSettings }) {
+/** Sandbox (Demo Mode) records are flagged by the API; the blockchain alone cannot say so. */
+function DemoNotice({ demo }: { demo: boolean }) {
+  if (!demo) return null;
+  return (
+    <p
+      role="alert"
+      className="mt-3 rounded-lg border border-destructive/25 bg-red-soft px-3 py-2 text-sm font-medium text-destructive"
+    >
+      Demo record: issued by an unverified sandbox institution. This is test data, not a real
+      credential.
+    </p>
+  );
+}
+
+/** The full blockchain evidence (transactions, events, fees) is read only when asked for. */
+function ProofToggle({ code }: { code: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="grid gap-3">
+      <div>
+        <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? 'Hide blockchain proof' : 'Show blockchain proof'}
+        </Button>
+      </div>
+      {open && <h3 className="text-sm font-semibold">Lifecycle timeline</h3>}
+      <LifecycleTimeline source={{ kind: 'public', code }} enabled={open} />
+      {open && <h3 className="text-sm font-semibold">Blockchain proof</h3>}
+      <ProofExplorer source={{ kind: 'public', code }} enabled={open} />
+    </div>
+  );
+}
+
+/**
+ * The API says which registry holds a record (so sandbox and historical records are read from the
+ * right chain); the blockchain itself is still the only source of the verdict. If the API cannot be
+ * reached the default registry is used.
+ */
+function CodeResult({ code, registries }: { code: string; registries: ChainSettings[] }) {
+  const meta = useQuery({
+    queryKey: ['verify', 'meta', code],
+    queryFn: ({ signal }) =>
+      api.get<{
+        certificate: {
+          demo: boolean;
+          institutionName?: string;
+          institutionSlug?: string | null;
+          registry?: { chainId: number; address: string } | null;
+        };
+      }>(`/api/public/verify/certificates/${encodeURIComponent(code)}`, undefined, signal),
+    retry: false,
+  });
+  if (meta.isLoading)
+    return <Skeleton className="h-40 rounded-xl" aria-label="Checking the blockchain" />;
+  const settings = settingsForRegistry(registries, meta.data?.certificate.registry);
+  if (!settings) {
+    return (
+      <ResultCard
+        tone="unknown"
+        icon={<CircleHelp className="size-5 text-muted-foreground" />}
+        title="This record is on a registry this site cannot read"
+      >
+        This certificate is recorded on a different blockchain registry than the ones this page is
+        connected to, so it cannot be checked here. It is not being treated as valid or invalid.
+      </ResultCard>
+    );
+  }
+  return (
+    <div className="grid gap-4">
+      <CodeLookup code={code} settings={settings} demo={!!meta.data?.certificate.demo} />
+      {meta.data?.certificate.institutionSlug && (
+        <p className="text-sm text-muted-foreground">
+          Issued by{' '}
+          <Link
+            to={`/institutions/${meta.data.certificate.institutionSlug}`}
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            {meta.data.certificate.institutionName}
+          </Link>{' '}
+          · View institution profile
+        </p>
+      )}
+      {meta.data && <SecurityAnalysisPanel code={code} />}
+      {meta.data && <ProofToggle code={code} />}
+    </div>
+  );
+}
+
+function CodeLookup({
+  code,
+  settings,
+  demo,
+}: {
+  code: string;
+  settings: ChainSettings;
+  demo: boolean;
+}) {
   const query = useQuery({
     queryKey: ['verify', 'code', settings.chainId, code],
     queryFn: ({ signal }) => lookupByCode(settings, code, signal),
@@ -153,6 +253,7 @@ function CodeResult({ code, settings }: { code: string; settings: ChainSettings 
           {formatDateTime(record.revokedAt.toISOString())}. It should no longer be relied on.
         </p>
         <RecordDetails record={record} settings={settings} />
+        <DemoNotice demo={demo} />
       </ResultCard>
     );
   }
@@ -168,11 +269,18 @@ function CodeResult({ code, settings }: { code: string; settings: ChainSettings 
         copy has not been altered, check the file too.
       </p>
       <RecordDetails record={record} settings={settings} />
+      <DemoNotice demo={demo} />
     </ResultCard>
   );
 }
 
-function FileCheck({ settings, expectedCode }: { settings: ChainSettings; expectedCode?: string }) {
+function FileCheck({
+  registries,
+  expectedCode,
+}: {
+  registries: ChainSettings[];
+  expectedCode?: string;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<
     | { kind: 'idle' }
@@ -184,6 +292,8 @@ function FileCheck({ settings, expectedCode }: { settings: ChainSettings; expect
         hash: string;
         certIdHash: string | null;
         record: OnchainRecord | null;
+        settings: ChainSettings;
+        demo: boolean;
       }
   >({ kind: 'idle' });
 
@@ -200,8 +310,42 @@ function FileCheck({ settings, expectedCode }: { settings: ChainSettings; expect
     setState({ kind: 'checking', name: file.name });
     try {
       const hash = await sha256File(file);
-      const result = await lookupByFileHash(settings, hash);
-      setState({ kind: 'done', name: file.name, hash, ...result });
+      // The PDF could be anchored on any registry this site reads: ask each until one has it
+      let found: Awaited<ReturnType<typeof lookupByFileHash>> | null = null;
+      let at = registries[0]!;
+      let unreachable = 0;
+      for (const s of registries) {
+        try {
+          const r = await lookupByFileHash(s, hash);
+          if (r.record) {
+            found = r;
+            at = s;
+            break;
+          }
+        } catch {
+          unreachable++;
+        }
+      }
+      if (!found && unreachable > 0) {
+        throw new Error('Could not reach every blockchain network. Please try again.');
+      }
+      // Sandbox (Demo Mode) status is not on the chain: ask the API about this fingerprint
+      let demo = false;
+      if (found?.record) {
+        demo = await api
+          .get<{ certificate: { demo: boolean } }>(`/api/public/verify/files/${hash}`)
+          .then((r) => !!r.certificate.demo)
+          .catch(() => false);
+      }
+      setState({
+        kind: 'done',
+        demo,
+        name: file.name,
+        hash,
+        certIdHash: found?.certIdHash ?? null,
+        record: found?.record ?? null,
+        settings: at,
+      });
     } catch (err) {
       setState({
         kind: 'error',
@@ -300,7 +444,8 @@ function FileCheck({ settings, expectedCode }: { settings: ChainSettings; expect
               The PDF is unmodified, but the institution revoked this certificate on{' '}
               {formatDateTime(state.record.revokedAt.toISOString())}.
             </p>
-            <RecordDetails record={state.record} settings={settings} />
+            <RecordDetails record={state.record} settings={state.settings} />
+            <DemoNotice demo={state.demo} />
           </ResultCard>
         ) : (
           <ResultCard
@@ -313,9 +458,13 @@ function FileCheck({ settings, expectedCode }: { settings: ChainSettings; expect
               certificate anchored on the blockchain on{' '}
               {formatDateTime(state.record.issuedAt.toISOString())}, and it has not been revoked.
             </p>
-            <RecordDetails record={state.record} settings={settings} />
+            <RecordDetails record={state.record} settings={state.settings} />
+            <DemoNotice demo={state.demo} />
           </ResultCard>
         ))}
+      {state.kind === 'done' && (
+        <SecurityAnalysisPanel key={state.hash} code={expectedCode} fileHash={state.hash} />
+      )}
     </div>
   );
 }
@@ -329,7 +478,7 @@ export function VerifyPage() {
   const [inputError, setInputError] = useState<string | null>(
     code && !validCode ? 'That is not a valid certificate ID.' : null,
   );
-  const settings = chainSettings();
+  const registries = chainRegistries();
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -344,14 +493,7 @@ export function VerifyPage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex h-16 items-center justify-between border-b bg-card px-5 sm:px-8">
-        <Link to="/verify" aria-label="CertiChain verification">
-          <Logo />
-        </Link>
-        <Link to="/login" className="text-sm text-muted-foreground hover:text-foreground">
-          Institution sign in
-        </Link>
-      </header>
+      <SiteHeader />
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-10 sm:py-14">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex size-11 items-center justify-center rounded-full bg-teal-soft">
@@ -366,7 +508,7 @@ export function VerifyPage() {
           </p>
         </div>
 
-        {!settings ? (
+        {registries.length === 0 ? (
           <ResultCard
             tone="unknown"
             icon={<CircleHelp className="size-5 text-muted-foreground" />}
@@ -408,10 +550,10 @@ export function VerifyPage() {
                   </p>
                 )}
               </form>
-              {validCode && <CodeResult key={validCode} code={validCode} settings={settings} />}
+              {validCode && <CodeResult key={validCode} code={validCode} registries={registries} />}
             </TabsContent>
             <TabsContent value="pdf">
-              <FileCheck settings={settings} expectedCode={validCode ?? undefined} />
+              <FileCheck registries={registries} expectedCode={validCode ?? undefined} />
             </TabsContent>
           </Tabs>
         )}

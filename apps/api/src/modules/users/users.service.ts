@@ -5,6 +5,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import type { Role, UserStatus } from '../../generated/prisma/enums';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { paginate } from '../../lib/http';
+import { reconcileUserPermissions } from '../wallet/permissions.service';
 import { recordAudit } from '../audit/audit.service';
 import { revokeUserSessions } from '../auth/session';
 import { userSelect } from '../selects';
@@ -79,6 +80,13 @@ export async function updateUser(id: string, input: UpdateUserInput, req: Reques
       select: userSelect,
     });
     if (nextStatus === 'DISABLED') await revokeUserSessions(tx, id);
+    // Wallet permissions follow the user's role and status: queue on-chain removal when they lose them
+    await reconcileUserPermissions(
+      tx,
+      { id, role: nextRole, status: nextStatus },
+      nextStatus !== 'ACTIVE' ? 'USER_DEACTIVATED' : 'ROLE_CHANGED',
+      req,
+    );
 
     await recordAudit(tx, {
       action: 'USER_UPDATED',

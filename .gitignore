@@ -35,3 +35,17 @@ playwright-report/
 test-results/
 apps/web/e2e/.auth/
 apps/web/e2e/.logs/
+
+# Real deployment parameters (addresses of your own wallets); only the examples are tracked
+packages/contracts/ignition/parameters/*.json
+!packages/contracts/ignition/parameters/*.example.json
+
+# Locally generated BSC Testnet sandbox wallets (private keys). Never commit.
+.sandbox-wallets.local.json
+
+# Vercel / Render local link metadata and private material (never commit)
+.vercel/
+*.pem
+*.key
+.env*.local
+!.env.example

@@ -3,7 +3,8 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 import { NotFound } from '@/components/not-found';
 import { FullPageSpinner } from '@/components/page';
 import { Skeleton } from '@/components/ui/skeleton';
-import { GuestOnly, HomeRedirect, RequireAuth, RequireRole } from '@/features/auth/guards';
+import { GuestOnly, RequireAuth, RequireRole, StaffOnly } from '@/features/auth/guards';
+import { StudentLayout } from '@/features/student/StudentLayout';
 import { AppLayout } from '@/layouts/AppLayout';
 
 /** Code-split page: each route's code (and heavy libraries like charts) loads on demand. */
@@ -27,11 +28,57 @@ function page(load: () => Promise<ComponentType>, fallback: 'app' | 'full' = 'ap
   );
 }
 
+const employers = page(
+  () => import('@/features/employer/EmployerPage').then((m) => m.EmployerPage),
+  'full',
+);
+const lab = page(() => import('@/features/lab/LabPage').then((m) => m.LabPage), 'full');
+const institutionProfile = page(
+  () =>
+    import('@/features/institution/InstitutionProfilePage').then((m) => m.InstitutionProfilePage),
+  'full',
+);
+const publicBadge = page(
+  () => import('@/features/badges/PublicBadgePage').then((m) => m.PublicBadgePage),
+  'full',
+);
 const verify = page(() => import('@/features/verify/VerifyPage').then((m) => m.VerifyPage), 'full');
 
 export const routes: RouteObject[] = [
-  { path: '/', element: <HomeRedirect /> },
+  {
+    path: '/',
+    element: page(() => import('@/features/home/HomePage').then((m) => m.HomePage), 'full'),
+  },
   // Public
+  { path: '/lab', element: lab },
+  { path: '/employers', element: employers },
+  { path: '/institutions/:slug', element: institutionProfile },
+  {
+    path: '/claim/:token',
+    element: page(() => import('@/features/student/ClaimPage').then((m) => m.ClaimPage), 'full'),
+  },
+  { path: '/badges/:code', element: publicBadge },
+  {
+    path: '/verify-email/:token',
+    element: page(
+      () => import('@/features/auth/RecoveryPages').then((m) => m.VerifyEmailPage),
+      'full',
+    ),
+  },
+  {
+    path: '/reset-password/:token',
+    element: page(
+      () => import('@/features/auth/RecoveryPages').then((m) => m.ResetPasswordPage),
+      'full',
+    ),
+  },
+  {
+    path: '/forgot-password',
+    element: page(
+      () => import('@/features/auth/RecoveryPages').then((m) => m.ForgotPasswordPage),
+      'full',
+    ),
+  },
   { path: '/verify', element: verify },
   { path: '/verify/:code', element: verify },
   {
@@ -49,6 +96,20 @@ export const routes: RouteObject[] = [
         element: page(() => import('@/features/auth/LoginPage').then((m) => m.LoginPage), 'full'),
       },
       {
+        path: '/student/login',
+        element: page(
+          () => import('@/features/student/StudentAuthPages').then((m) => m.StudentLoginPage),
+          'full',
+        ),
+      },
+      {
+        path: '/student/register',
+        element: page(
+          () => import('@/features/student/StudentAuthPages').then((m) => m.StudentRegisterPage),
+          'full',
+        ),
+      },
+      {
         path: '/register',
         element: page(
           () => import('@/features/auth/RegisterPage').then((m) => m.RegisterPage),
@@ -62,111 +123,176 @@ export const routes: RouteObject[] = [
     element: <RequireAuth />,
     children: [
       {
-        element: <AppLayout />,
+        element: <RequireRole roles={['STUDENT']} />,
         children: [
           {
-            element: <RequireRole roles={['INSTITUTION_ADMIN', 'ISSUER']} />,
+            element: <StudentLayout />,
             children: [
               {
-                path: '/dashboard',
+                path: '/student',
                 element: page(() =>
-                  import('@/features/dashboard/DashboardPage').then((m) => m.DashboardPage),
-                ),
-              },
-              {
-                path: '/certificates',
-                element: page(() =>
-                  import('@/features/certificates/CertificatesPage').then(
-                    (m) => m.CertificatesPage,
+                  import('@/features/student/StudentDashboardPage').then(
+                    (m) => m.StudentDashboardPage,
                   ),
                 ),
               },
               {
-                path: '/certificates/new',
+                path: '/student/badges',
                 element: page(() =>
-                  import('@/features/certificates/IssueCertificatePage').then(
-                    (m) => m.IssueCertificatePage,
+                  import('@/features/badges/StudentBadgesPage').then((m) => m.StudentBadgesPage),
+                ),
+              },
+              {
+                path: '/student/certificates/:id',
+                element: page(() =>
+                  import('@/features/student/StudentCertificatePage').then(
+                    (m) => m.StudentCertificatePage,
                   ),
                 ),
               },
-              {
-                path: '/certificates/:id',
-                element: page(() =>
-                  import('@/features/certificates/CertificateDetailPage').then(
-                    (m) => m.CertificateDetailPage,
-                  ),
-                ),
-              },
-              {
-                path: '/batches',
-                element: page(() =>
-                  import('@/features/batches/BatchesPage').then((m) => m.BatchesPage),
-                ),
-              },
-              {
-                path: '/batches/new',
-                element: page(() =>
-                  import('@/features/batches/NewBatchPage').then((m) => m.NewBatchPage),
-                ),
-              },
-              {
-                path: '/batches/:id',
-                element: page(() =>
-                  import('@/features/batches/BatchesPage').then((m) => m.BatchDetailPage),
-                ),
-              },
-              {
-                path: '/recipients',
-                element: page(() =>
-                  import('@/features/recipients/RecipientsPage').then((m) => m.RecipientsPage),
-                ),
-              },
-              {
-                path: '/templates',
-                element: page(() =>
-                  import('@/features/templates/TemplatesPage').then((m) => m.TemplatesPage),
-                ),
-              },
             ],
           },
+        ],
+      },
+      {
+        element: <StaffOnly />,
+        children: [
           {
-            element: <RequireRole roles={['INSTITUTION_ADMIN']} />,
+            element: <AppLayout />,
             children: [
               {
-                path: '/team',
-                element: page(() => import('@/features/admin/TeamPage').then((m) => m.TeamPage)),
+                element: <RequireRole roles={['INSTITUTION_ADMIN', 'ISSUER']} />,
+                children: [
+                  {
+                    path: '/dashboard',
+                    element: page(() =>
+                      import('@/features/dashboard/DashboardPage').then((m) => m.DashboardPage),
+                    ),
+                  },
+                  {
+                    path: '/certificates',
+                    element: page(() =>
+                      import('@/features/certificates/CertificatesPage').then(
+                        (m) => m.CertificatesPage,
+                      ),
+                    ),
+                  },
+                  {
+                    path: '/certificates/new',
+                    element: page(() =>
+                      import('@/features/certificates/IssueCertificatePage').then(
+                        (m) => m.IssueCertificatePage,
+                      ),
+                    ),
+                  },
+                  {
+                    path: '/certificates/:id',
+                    element: page(() =>
+                      import('@/features/certificates/CertificateDetailPage').then(
+                        (m) => m.CertificateDetailPage,
+                      ),
+                    ),
+                  },
+                  {
+                    path: '/analytics',
+                    element: page(() =>
+                      import('@/features/analytics/AnalyticsPage').then((m) => m.AnalyticsPage),
+                    ),
+                  },
+                  {
+                    path: '/badges',
+                    element: page(() =>
+                      import('@/features/badges/BadgesPage').then((m) => m.BadgesPage),
+                    ),
+                  },
+                  {
+                    path: '/batches',
+                    element: page(() =>
+                      import('@/features/batches/BatchesPage').then((m) => m.BatchesPage),
+                    ),
+                  },
+                  {
+                    path: '/batches/new',
+                    element: page(() =>
+                      import('@/features/batches/NewBatchPage').then((m) => m.NewBatchPage),
+                    ),
+                  },
+                  {
+                    path: '/batches/:id',
+                    element: page(() =>
+                      import('@/features/batches/BatchesPage').then((m) => m.BatchDetailPage),
+                    ),
+                  },
+                  {
+                    path: '/recipients',
+                    element: page(() =>
+                      import('@/features/recipients/RecipientsPage').then((m) => m.RecipientsPage),
+                    ),
+                  },
+                  {
+                    path: '/templates',
+                    element: page(() =>
+                      import('@/features/templates/TemplatesPage').then((m) => m.TemplatesPage),
+                    ),
+                  },
+                ],
               },
-            ],
-          },
-          {
-            element: <RequireRole roles={['INSTITUTION_ADMIN', 'PLATFORM_ADMIN']} />,
-            children: [
               {
-                path: '/activity',
+                element: <RequireRole roles={['INSTITUTION_ADMIN']} />,
+                children: [
+                  {
+                    path: '/templates/:id/design',
+                    element: page(() =>
+                      import('@/features/designer/DesignerPage').then((m) => m.DesignerPage),
+                    ),
+                  },
+                  {
+                    path: '/team',
+                    element: page(() =>
+                      import('@/features/admin/TeamPage').then((m) => m.TeamPage),
+                    ),
+                  },
+                ],
+              },
+              {
+                element: <RequireRole roles={['INSTITUTION_ADMIN', 'PLATFORM_ADMIN']} />,
+                children: [
+                  {
+                    path: '/activity',
+                    element: page(() =>
+                      import('@/features/activity/ActivityPage').then((m) => m.ActivityPage),
+                    ),
+                  },
+                ],
+              },
+              {
+                element: <RequireRole roles={['PLATFORM_ADMIN']} />,
+                children: [
+                  {
+                    path: '/admin/institutions',
+                    element: page(() =>
+                      import('@/features/admin/InstitutionsPage').then((m) => m.InstitutionsPage),
+                    ),
+                  },
+                  {
+                    path: '/admin/wallets',
+                    element: page(() =>
+                      import('@/features/admin/WalletApprovalsPage').then(
+                        (m) => m.WalletApprovalsPage,
+                      ),
+                    ),
+                  },
+                ],
+              },
+              {
+                path: '/settings',
                 element: page(() =>
-                  import('@/features/activity/ActivityPage').then((m) => m.ActivityPage),
+                  import('@/features/admin/SettingsPage').then((m) => m.SettingsPage),
                 ),
               },
+              { path: '*', element: <NotFound /> },
             ],
           },
-          {
-            element: <RequireRole roles={['PLATFORM_ADMIN']} />,
-            children: [
-              {
-                path: '/admin/institutions',
-                element: page(() =>
-                  import('@/features/admin/InstitutionsPage').then((m) => m.InstitutionsPage),
-                ),
-              },
-            ],
-          },
-          {
-            path: '/settings',
-            element: page(() =>
-              import('@/features/admin/SettingsPage').then((m) => m.SettingsPage),
-            ),
-          },
-          { path: '*', element: <NotFound /> },
         ],
       },
     ],

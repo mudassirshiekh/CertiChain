@@ -1,6 +1,6 @@
 export const APP_NAME = 'CertiChain';
 
-export const ROLES = ['PLATFORM_ADMIN', 'INSTITUTION_ADMIN', 'ISSUER'] as const;
+export const ROLES = ['PLATFORM_ADMIN', 'INSTITUTION_ADMIN', 'ISSUER', 'STUDENT'] as const;
 export type Role = (typeof ROLES)[number];
 
 /** Roles that belong to an institution (and can be invited). */
@@ -44,6 +44,31 @@ export const AUDIT_ACTIONS = [
   'CERTIFICATE_REVOCATION_ANCHORED',
   'BATCH_VALIDATED',
   'BATCH_CONFIRMED',
+  'AUTH_WALLET_LOGIN_SUCCEEDED',
+  'AUTH_WALLET_LOGIN_FAILED',
+  'AUTH_PASSWORD_SET',
+  'WALLET_LINKED',
+  'WALLET_UNLINKED',
+  'WALLET_PERMISSION_REQUESTED',
+  'WALLET_PERMISSION_CHANGED',
+  'INSTITUTION_SIGNING_MODE_CHANGED',
+  'INSTITUTION_SUSPENSION_SYNCED',
+  'INSTITUTION_DEMO_APPROVED',
+  'CERTIFICATE_ATTESTATION_ISSUED',
+  'CERTIFICATE_SIGNATURE_SUBMITTED',
+  'STUDENT_REGISTERED',
+  'CLAIM_INVITATION_CREATED',
+  'CLAIM_INVITATION_INVALIDATED',
+  'CLAIM_REDEEMED',
+  'CLAIM_REJECTED',
+  'BADGE_CREATED',
+  'BADGE_UPDATED',
+  'BADGE_AWARDED',
+  'BADGE_REVOKED',
+  'BADGE_SHARE_CONSENT',
+  'AUTH_EMAIL_VERIFIED',
+  'AUTH_PASSWORD_RESET_REQUESTED',
+  'AUTH_PASSWORD_RESET',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -56,7 +81,15 @@ export interface HealthResponse {
   service: string;
   version: string;
   database: 'ok' | 'error';
-  blockchain: { enabled: boolean; chainId: number | null; registryAddress: string | null };
+  /** How email is delivered: smtp (real), console (simulated, development only) or disabled */
+  email?: 'smtp' | 'console' | 'disabled';
+  blockchain: {
+    enabled: boolean;
+    chainId: number | null;
+    registryAddress: string | null;
+    /** Live read-only probe of the configured RPC (null when blockchain is not configured) */
+    reachable?: boolean | null;
+  };
   time: string;
 }
 

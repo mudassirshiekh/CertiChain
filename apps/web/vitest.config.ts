@@ -10,6 +10,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: 'jsdom',
+      // jsdom workers are heavy: more than two exhaust memory and cause timeouts on developer machines
+      maxWorkers: 2,
       setupFiles: ['./src/test/setup.ts'],
       css: false,
       env: {
@@ -17,6 +19,8 @@ export default mergeConfig(
         VITE_CHAIN_ID: '31337',
         VITE_CHAIN_RPC_URL: TEST_RPC,
         VITE_REGISTRY_ADDRESS: TEST_REGISTRY,
+        // .env.local may list the real sandbox registry; tests stub their own
+        VITE_EXTRA_REGISTRIES: '',
       },
     },
   }),

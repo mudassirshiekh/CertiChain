@@ -57,7 +57,7 @@ interface RequestOptions {
 }
 
 async function send(method: string, path: string, opts: RequestOptions = {}): Promise<Response> {
-  const isForm = opts.body instanceof FormData;
+  const isForm = opts.body instanceof FormData || opts.body instanceof Blob; // sent as-is
   let res: Response;
   try {
     res = await fetch(buildUrl(path, opts.query), {
@@ -70,7 +70,7 @@ async function send(method: string, path: string, opts: RequestOptions = {}): Pr
         opts.body === undefined
           ? undefined
           : isForm
-            ? (opts.body as FormData)
+            ? (opts.body as FormData | Blob)
             : JSON.stringify(opts.body),
     });
   } catch (err) {
@@ -105,7 +105,11 @@ export const api = {
   get: <T>(path: string, query?: Record<string, QueryValue>, signal?: AbortSignal) =>
     json<T>('GET', path, { query, signal }),
   post: <T>(path: string, body?: unknown) => json<T>('POST', path, { body: body ?? {} }),
+  put: <T>(path: string, body: unknown) => json<T>('PUT', path, { body }),
   patch: <T>(path: string, body: unknown) => json<T>('PATCH', path, { body }),
+  postFile: <T>(path: string, file: Blob) => json<T>('POST', path, { body: file }),
+  /** Raw file upload; the Blob's own type is the Content-Type. */
+  putFile: <T>(path: string, file: Blob) => json<T>('PUT', path, { body: file }),
   delete: <T = void>(path: string) => json<T>('DELETE', path),
   /** Binary download (PDFs, CSV templates). */
   blob: async (path: string) => (await send('GET', path)).blob(),

@@ -1,6 +1,9 @@
+import type { Request } from 'express';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sha256Hex } from '../src/lib/security';
+import { updateUser } from '../src/modules/users/users.service';
 import {
   agent,
   createInstitution,
@@ -103,13 +106,48 @@ describe('PATCH /api/users/:id', () => {
       a1.patch(`/api/users/${admin2.id}`).send({ role: 'ISSUER' }),
       a2.patch(`/api/users/${t.adminA.id}`).send({ role: 'ISSUER' }),
     ]);
-    expect([r1.status, r2.status].sort()).toEqual([200, 409]);
-    expect([r1.body.error?.code, r2.body.error?.code]).toContain('LAST_ADMIN');
+    // Exactly one demotion wins. The other is refused either by the last-admin guard (409, when it
+    // was authenticated before the winner committed) or because its sender is no longer an admin
+    // (403, when authenticated after). Both serializations keep the invariant below.
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses[0]).toBe(200);
+    expect([403, 409]).toContain(statuses[1]);
+    const loser = r1.status === 200 ? r2 : r1;
+    expect(['LAST_ADMIN', 'FORBIDDEN']).toContain(loser.body.error?.code);
     expect(
       await prisma.user.count({
         where: { institutionId: t.instA.id, role: 'INSTITUTION_ADMIN', status: 'ACTIVE' },
       }),
     ).toBe(1);
+  });
+
+  it('the last-admin guard holds for a request authenticated just before the other demotion', async () => {
+    // Deterministically reproduces the race window: admin2's request passed authentication while
+    // still an admin, then adminA demoted admin2 before admin2's update ran.
+    const admin2 = await createUser({ role: 'INSTITUTION_ADMIN', institutionId: t.instA.id });
+    const a1 = await loginAs(app, t.adminA.email);
+    expect((await a1.patch(`/api/users/${admin2.id}`).send({ role: 'ISSUER' })).status).toBe(200);
+
+    const staleRequest = {
+      auth: {
+        sessionId: randomUUID(),
+        authenticatedAt: new Date(),
+        authMethod: 'PASSWORD',
+        walletAddress: null,
+        user: { ...admin2, role: 'INSTITUTION_ADMIN' },
+        institution: { id: t.instA.id, name: t.instA.name, slug: t.instA.slug, status: 'APPROVED' },
+      },
+      ip: '127.0.0.1',
+      get: () => undefined,
+    } as unknown as Request;
+    await expect(updateUser(t.adminA.id, { role: 'ISSUER' }, staleRequest)).rejects.toMatchObject({
+      status: 409,
+      code: 'LAST_ADMIN',
+    });
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: t.adminA.id } })).toMatchObject({
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+    });
   });
 
   it('validates input', async () => {

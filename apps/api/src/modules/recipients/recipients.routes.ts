@@ -7,7 +7,12 @@ import {
 import { Router } from 'express';
 import { prisma } from '../../db/prisma';
 import { parse } from '../../lib/http';
-import { requireRole, tenantId } from '../../middleware/auth';
+import { requireApprovedInstitution, requireRole, tenantId } from '../../middleware/auth';
+import {
+  createClaimInvitation,
+  invalidateClaimInvitation,
+  listClaimInvitations,
+} from '../student/claims.service';
 import {
   createRecipient,
   deleteRecipient,
@@ -40,6 +45,28 @@ export function createRecipientsRouter() {
   router.patch('/:id', async (req, res) => {
     const { id } = parse(idParamSchema, req.params);
     res.json(await updateRecipient(id, parse(updateRecipientSchema, req.body), req));
+  });
+
+  // Claim invitations: a one-time link that lets the real person bind this record to their account
+  router.get('/:id/claim-invitations', requireRole('INSTITUTION_ADMIN'), async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    res.json(await listClaimInvitations(id, req));
+  });
+
+  router.post(
+    '/:id/claim-invitations',
+    requireRole('INSTITUTION_ADMIN'),
+    requireApprovedInstitution,
+    async (req, res) => {
+      const { id } = parse(idParamSchema, req.params);
+      res.status(201).json(await createClaimInvitation(id, req));
+    },
+  );
+
+  router.delete('/claim-invitations/:id', requireRole('INSTITUTION_ADMIN'), async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    await invalidateClaimInvitation(id, req);
+    res.status(204).end();
   });
 
   router.delete('/:id', requireRole('INSTITUTION_ADMIN'), async (req, res) => {

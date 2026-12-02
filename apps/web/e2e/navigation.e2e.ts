@@ -29,7 +29,7 @@ test('sidebar navigates between sections', async ({ page }) => {
     ['Team', 'Team', /\/team$/],
     ['Activity log', 'Activity log', /\/activity$/],
     ['Settings', 'Settings', /\/settings$/],
-    ['Overview', 'Welcome back, Dana', /\/dashboard$/],
+    ['Dashboard', 'Welcome back, Dana', /\/dashboard$/],
   ];
   for (const [link, heading, url] of sections) {
     await nav.getByRole('link', { name: link }).click();

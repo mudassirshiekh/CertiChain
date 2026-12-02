@@ -5,7 +5,8 @@ import type {
   UpdateUserInput,
 } from '@certichain/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { toast } from 'sonner';
+import { api, errorMessage } from '@/lib/api';
 import { ME_KEY } from '@/lib/queryClient';
 import type {
   AdminInstitution,
@@ -28,10 +29,33 @@ export function useUpdateInstitution() {
   });
 }
 
+export function useUploadLogo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: Blob) => api.putFile<{ hasLogo: boolean }>('/api/institution/logo', file),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ME_KEY }),
+  });
+}
+
+export function useRemoveLogo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<{ hasLogo: boolean }>('/api/institution/logo'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ME_KEY }),
+  });
+}
+
 export function useChangePassword() {
   return useMutation({
     mutationFn: (input: { currentPassword: string; newPassword: string }) =>
       api.post<void>('/api/auth/change-password', input),
+    onSuccess: () =>
+      toast.success('Password changed successfully.', {
+        description: 'Your other devices were signed out.',
+        duration: 10_000,
+      }),
+    onError: (err) =>
+      toast.error(`Password not changed. ${errorMessage(err)}`, { duration: 10_000 }),
   });
 }
 

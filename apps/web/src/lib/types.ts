@@ -28,6 +28,8 @@ export interface User {
   role: Role;
   status: UserStatus;
   institutionId: string | null;
+  /** false until the owner confirmed the mailbox; absent on lists that do not carry it */
+  emailVerified?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -38,9 +40,15 @@ export interface Institution {
   slug: string;
   contactEmail: string;
   website: string | null;
+  description: string | null;
+  logoMimeType: string | null;
+  publicProfileEnabled: boolean;
+  publicProfileEnabledAt: string | null;
   status: InstitutionStatus;
   statusReason: string | null;
   onchainIssuerId: string;
+  /** Sandbox institution created in Demo Mode: unverified test data */
+  isDemo: boolean;
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -53,6 +61,31 @@ export interface AdminInstitution extends Institution {
 export interface Me {
   user: User;
   institution: Institution | null;
+  /** How this account can sign in. */
+  authMethods: { password: boolean; wallets: number };
+}
+
+export interface LinkedWallet {
+  id: string;
+  address: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** This browser session was signed in with this wallet. */
+  currentSession: boolean;
+}
+
+export interface WalletList {
+  wallets: LinkedWallet[];
+  hasPassword: boolean;
+  maxWallets: number;
+  recentAuthUntil: string;
+}
+
+export interface WalletConfig {
+  chainIds: number[];
+  defaultChainId: number;
+  challengeTtlSeconds: number;
+  recentAuthMinutes: number;
 }
 
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
@@ -104,6 +137,9 @@ export interface Template {
   name: string;
   layout: TemplateLayout;
   config: TemplateConfig;
+  /** CUSTOM layout only */
+  design: unknown;
+  version: number;
   isDefault: boolean;
   isSystem: boolean;
   createdAt: string;
@@ -145,6 +181,7 @@ export interface Certificate {
     revokedBy: { id: string; name: string } | null;
     txHash: string | null;
     confirmedAt: string | null;
+    blockNumber: string | null;
     explorerUrl: string | null;
   } | null;
   replaces: { id: string; code: string } | null;
@@ -155,8 +192,13 @@ export interface Certificate {
 
 export interface CertificateDetail extends Certificate {
   anchoring: {
+    id: string;
+    signingMode: 'CUSTODIAL' | 'WALLET';
+    signerAddress: string | null;
+    txHash: string | null;
+    explorerUrl: string | null;
     type: 'ISSUE' | 'ISSUE_BATCH' | 'REVOKE';
-    status: 'QUEUED' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED';
+    status: 'QUEUED' | 'AWAITING_SIGNATURE' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED';
     attempts: number;
     maxAttempts: number;
     lastError: string | null;
@@ -189,9 +231,31 @@ export interface RowError {
   message: string;
 }
 
+export interface BatchSigningChunk {
+  id: string;
+  status: SigningJob['status'];
+  certificates: number;
+  txHash: string | null;
+  signerAddress: string | null;
+  explorerUrl: string | null;
+  lastError: string | null;
+}
+
+/** Wallet-signed batches: one signature per chunk of certificates. */
+export interface BatchSigning {
+  chunks: BatchSigningChunk[];
+  total: number;
+  awaiting: number;
+  submitted: number;
+  confirmed: number;
+  /** Certificates whose documents are still being generated */
+  preparing: number;
+}
+
 export interface BatchDetail extends Batch {
   errors: RowError[];
   certificates: Record<CertificateStatus, number>;
+  signing: BatchSigning | null;
 }
 
 export interface StagedRow {
@@ -212,4 +276,91 @@ export interface BatchValidation {
   warnings: string[];
   duplicateOfBatchId: string | null;
   preview: StagedRow[];
+}
+
+export type SigningMode = 'CUSTODIAL' | 'WALLET';
+export type WalletPermissionStatus = 'PENDING_GRANT' | 'ACTIVE' | 'PENDING_REVOKE' | 'REVOKED';
+
+export interface WalletPermissionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export interface WalletPermission {
+  id: string;
+  institutionId: string;
+  /** Chain of the institution's own registry (platform view only) */
+  chainId?: number;
+  address: string;
+  permissions: ('ISSUE' | 'REVOKE')[];
+  status: WalletPermissionStatus;
+  txHash: string | null;
+  confirmedAt: string | null;
+  createdAt: string;
+  user: WalletPermissionUser | null;
+}
+
+export interface InstitutionWalletState {
+  signingMode: SigningMode;
+  walletSigningAvailable: boolean;
+  institutionStatus: InstitutionStatus;
+  onchainSuspended: boolean;
+  activeIssuerWallets: number;
+  awaitingSignatures: number;
+  permissions: WalletPermission[];
+  eligibleWallets: {
+    id: string;
+    address: string;
+    permissions: ('ISSUE' | 'REVOKE')[];
+    user: WalletPermissionUser;
+  }[];
+}
+
+export interface AdminWalletPermission extends WalletPermission {
+  institution: { id: string; name: string; status: InstitutionStatus } | null;
+  rotationCandidates: { id: string; address: string; userName: string }[];
+}
+
+export interface AdminWalletPermissions {
+  items: AdminWalletPermission[];
+  suspensionTasks: {
+    institutionId: string;
+    institutionName: string;
+    institutionStatus: InstitutionStatus;
+    action: 'SUSPEND' | 'REINSTATE';
+  }[];
+  chain: { chainId: number; registryAddress: string } | null;
+  registries?: { target: 'PRODUCTION' | 'SANDBOX'; chainId: number; registryAddress: string }[];
+}
+
+export interface PreparedTransaction {
+  chainId: number;
+  to: string;
+  data: string;
+  summary: string;
+}
+
+export interface SigningJob {
+  id: string;
+  type: 'ISSUE' | 'ISSUE_BATCH' | 'REVOKE';
+  status: 'QUEUED' | 'AWAITING_SIGNATURE' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED';
+  signingMode: 'CUSTODIAL' | 'WALLET';
+  txHash: string | null;
+  signerAddress: string | null;
+  lastError: string | null;
+  createdAt: string;
+  submittedAt: string | null;
+  chainId: number;
+  explorerUrl: string | null;
+  certificate: {
+    id: string;
+    code: string;
+    title: string;
+    recipientName: string;
+    status: string;
+    blockNumber: number | null;
+    anchoredAt: string | null;
+  } | null;
 }

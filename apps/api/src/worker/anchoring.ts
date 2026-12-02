@@ -1,4 +1,6 @@
 import type { ChainClient, IssueItem } from '../blockchain/client';
+import { recordTxFee } from '../blockchain/fees';
+import { DEMO_CHAIN_IDS } from '../config/env';
 import { prisma } from '../db/prisma';
 import type { BlockchainJob, Certificate } from '../generated/prisma/client';
 import { recordAudit } from '../modules/audit/audit.service';
@@ -18,7 +20,7 @@ export function sanitizeError(err: unknown): string {
   return text.replace(/https?:\/\/\S+/g, '[rpc]').slice(0, 2000);
 }
 
-interface TxInfo {
+export interface TxInfo {
   txHash: string;
   blockNumber: number;
   timestamp: Date;
@@ -26,6 +28,7 @@ interface TxInfo {
 
 async function txInfo(client: ChainClient, txHash: string, blockNumber: number): Promise<TxInfo> {
   const block = await client.provider.getBlock(blockNumber);
+  await recordTxFee(client.provider, client.config.chainId, txHash);
   return {
     txHash,
     blockNumber,
@@ -77,10 +80,14 @@ async function previousTransaction(client: ChainClient, job: BlockchainJob) {
   return (await client.provider.getTransaction(job.txHash)) ? ('PENDING' as const) : null;
 }
 
-async function markAnchored(client: ChainClient, ids: string[], info: TxInfo) {
+export async function markAnchored(
+  chain: { chainId: number; registryAddress: string },
+  ids: string[],
+  info: TxInfo,
+) {
   const anchoring = {
-    chainId: client.config.chainId,
-    contractAddress: client.config.registryAddress.toLowerCase(),
+    chainId: chain.chainId,
+    contractAddress: chain.registryAddress.toLowerCase(),
     txHash: info.txHash,
     blockNumber: BigInt(info.blockNumber),
     anchoredAt: info.timestamp,
@@ -149,7 +156,7 @@ async function runIssue(client: ChainClient, job: BlockchainJob): Promise<Outcom
     }
     if (!info) throw new Error('Certificate is on-chain but its transaction could not be located');
     await markAnchored(
-      client,
+      client.config,
       alreadyOnChain.map((c) => c.id),
       info,
     );
@@ -163,7 +170,7 @@ async function runIssue(client: ChainClient, job: BlockchainJob): Promise<Outcom
         : client.issueBatch(toSend.map((t) => t.item)),
     );
     await markAnchored(
-      client,
+      client.config,
       toSend.map((t) => t.cert.id),
       sent,
     );
@@ -216,7 +223,11 @@ async function runRevoke(client: ChainClient, job: BlockchainJob): Promise<Outco
 
   await prisma.certificate.update({
     where: { id: cert.id },
-    data: { revokeTxHash: info.txHash || null, revokeConfirmedAt: info.timestamp },
+    data: {
+      revokeTxHash: info.txHash || null,
+      revokeConfirmedAt: info.timestamp,
+      revokeBlockNumber: info.blockNumber ? BigInt(info.blockNumber) : null,
+    },
   });
   await recordAudit(prisma, {
     action: 'CERTIFICATE_REVOCATION_ANCHORED',
@@ -226,6 +237,52 @@ async function runRevoke(client: ChainClient, job: BlockchainJob): Promise<Outco
     metadata: { code: cert.code, txHash: info.txHash || null },
   });
   return 'DONE';
+}
+
+/** Thrown (never retried) when a job cannot be sent to the registry its institution is bound to. */
+class RegistryRoutingError extends Error {}
+
+/**
+ * A job runs only against the registry its institution is bound to (production or sandbox). If that
+ * registry has no client here, or the institution's certificates disagree, the job fails closed: it is
+ * never sent to the other registry.
+ */
+async function clientForJob(
+  job: BlockchainJob,
+  production: ChainClient | null,
+  sandbox: ChainClient | null,
+): Promise<ChainClient> {
+  const institutions = await prisma.institution.findMany({
+    where: { certificates: { some: { id: { in: job.certificateIds } } } },
+    select: { registryTarget: true },
+  });
+  const targets = new Set(institutions.map((i) => i.registryTarget));
+  if (targets.size !== 1) {
+    throw new RegistryRoutingError('This job does not belong to exactly one registry');
+  }
+  const client = targets.has('SANDBOX') ? sandbox : production;
+  if (!client) {
+    throw new RegistryRoutingError(
+      `The ${targets.has('SANDBOX') ? 'sandbox' : 'production'} registry is not available on this server`,
+    );
+  }
+  return client;
+}
+
+/** Thrown (never retried) when a demo record would be sent to a chain other than a test chain. */
+class DemoChainError extends Error {}
+
+/** Demo (sandbox) certificates may only be anchored on local Hardhat or BSC Testnet. */
+async function assertDemoChainAllowed(client: ChainClient, job: BlockchainJob) {
+  if (DEMO_CHAIN_IDS.includes(client.config.chainId)) return;
+  const demo = await prisma.certificate.count({
+    where: { id: { in: job.certificateIds }, institution: { isDemo: true } },
+  });
+  if (demo > 0) {
+    throw new DemoChainError(
+      `Demo records can only be anchored on a test chain (${DEMO_CHAIN_IDS.join(', ')})`,
+    );
+  }
 }
 
 async function handleFailure(job: BlockchainJob, err: unknown) {
@@ -271,7 +328,10 @@ async function handleFailure(job: BlockchainJob, err: unknown) {
  * nonce races). Every step is idempotent: on-chain state is checked before anything is sent.
  * Returns false when there was nothing to do.
  */
-export async function processNextBlockchainJob(client: ChainClient): Promise<boolean> {
+export async function processNextBlockchainJob(
+  production: ChainClient | null,
+  sandbox: ChainClient | null = null,
+): Promise<boolean> {
   // Columns are UTC timestamps without a time zone, so pass the clock in: SQL now() would
   // follow the database session's time zone and make future jobs look due.
   const now = new Date();
@@ -280,7 +340,7 @@ export async function processNextBlockchainJob(client: ChainClient): Promise<boo
     SET status = 'SUBMITTED', locked_at = ${now}, attempts = attempts + 1, updated_at = ${now}
     WHERE id = (
       SELECT id FROM blockchain_jobs
-      WHERE status = 'QUEUED' AND run_after <= ${now}
+      WHERE status = 'QUEUED' AND signing_mode = 'CUSTODIAL' AND run_after <= ${now}
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
@@ -290,6 +350,8 @@ export async function processNextBlockchainJob(client: ChainClient): Promise<boo
   const job = await prisma.blockchainJob.findUniqueOrThrow({ where: { id: claimed[0].id } });
 
   try {
+    const client = await clientForJob(job, production, sandbox);
+    await assertDemoChainAllowed(client, job);
     const outcome =
       job.type === 'REVOKE' ? await runRevoke(client, job) : await runIssue(client, job);
     if (outcome === 'PENDING_TX') {
@@ -309,7 +371,12 @@ export async function processNextBlockchainJob(client: ChainClient): Promise<boo
       });
     }
   } catch (err) {
-    await handleFailure(job, err);
+    await handleFailure(
+      err instanceof DemoChainError || err instanceof RegistryRoutingError
+        ? { ...job, attempts: job.maxAttempts }
+        : job,
+      err,
+    );
   }
   return true;
 }
@@ -317,7 +384,11 @@ export async function processNextBlockchainJob(client: ChainClient): Promise<boo
 /** Returns jobs abandoned mid-flight (e.g. process crash) to the queue. Safe due to reconciliation. */
 export async function reclaimStaleJobs(staleAfterMs: number) {
   const { count } = await prisma.blockchainJob.updateMany({
-    where: { status: 'SUBMITTED', lockedAt: { lt: new Date(Date.now() - staleAfterMs) } },
+    where: {
+      status: 'SUBMITTED',
+      signingMode: 'CUSTODIAL',
+      lockedAt: { lt: new Date(Date.now() - staleAfterMs) },
+    },
     data: { status: 'QUEUED', lockedAt: null },
   });
   return count;

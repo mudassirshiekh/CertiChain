@@ -35,14 +35,20 @@ export function meFixture(
             slug: 'alpha-university',
             contactEmail: 'registrar@alpha.edu',
             website: null,
+            description: null,
+            logoMimeType: null,
+            publicProfileEnabled: false,
+            publicProfileEnabledAt: null,
             status: 'APPROVED',
             statusReason: null,
             onchainIssuerId: `0x${'ab'.repeat(32)}`,
+            isDemo: false,
             approvedAt: '2026-01-02T00:00:00.000Z',
             createdAt: '2026-01-01T00:00:00.000Z',
             updatedAt: '2026-01-01T00:00:00.000Z',
             ...institution,
           },
+    authMethods: { password: true, wallets: 0 },
   };
 }
 

@@ -4,6 +4,7 @@ import { TEST_CHAIN } from './chain';
 import {
   contractsDir,
   deployRegistry,
+  deploySandboxRegistry,
   ensureRegistryArtifact,
   hardhatCli,
   waitForRpc,
@@ -38,6 +39,14 @@ export default async function setup() {
     throw new Error(
       `Registry deployed at ${address}, expected ${TEST_CHAIN.registryAddress}. ` +
         `Is another process already using port ${TEST_CHAIN.port}?`,
+    );
+  }
+
+  const sandbox = await deploySandboxRegistry(TEST_CHAIN.rpcUrl);
+  if (sandbox.toLowerCase() !== TEST_CHAIN.sandboxRegistryAddress.toLowerCase()) {
+    node.kill();
+    throw new Error(
+      `Sandbox registry deployed at ${sandbox}, expected ${TEST_CHAIN.sandboxRegistryAddress}`,
     );
   }
 

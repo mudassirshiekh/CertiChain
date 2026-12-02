@@ -12,6 +12,10 @@ import {
   RotateCw,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { LifecycleTimeline } from '@/features/proof/LifecycleTimeline';
+import { SharePanel } from '@/features/share/SharePanel';
+import { ProofExplorer } from '@/features/proof/ProofExplorer';
+import { WalletSigningPanel } from '@/features/anchoring/WalletSigningPanel';
 import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -50,8 +54,8 @@ function Callout({
   action?: ReactNode;
 }) {
   const tones = {
-    teal: 'border-[oklch(0.88_0.05_185)] bg-teal-soft',
-    amber: 'border-[oklch(0.9_0.07_80)] bg-amber-soft',
+    teal: 'border-teal-ink/25 bg-teal-soft',
+    amber: 'border-amber-ink/25 bg-amber-soft',
     red: 'border-destructive/20 bg-red-soft',
     neutral: 'border-border bg-muted/60',
   };
@@ -117,6 +121,8 @@ function AnchoringStatus({
     );
   }
   if (c.status === 'PENDING') {
+    // Wallet-signing institutions: the signing panel below explains and drives this step
+    if (job?.signingMode === 'WALLET') return null;
     const waiting = job && job.status === 'QUEUED' && job.attempts > 0;
     return (
       <Callout
@@ -171,7 +177,7 @@ function RevocationStatus({
     <Callout
       tone="neutral"
       icon={<Ban className="size-4 text-muted-foreground" />}
-      title={`Revoked ${formatDate(r.revokedAt)}${r.revokedBy ? ` by ${r.revokedBy.name}` : ''}`}
+      title={`${r.confirmedAt || !c.blockchain.txHash ? 'Revoked' : 'Revocation requested'} ${formatDateTime(r.revokedAt)}${r.revokedBy ? ` by ${r.revokedBy.name}` : ''}`}
       action={
         onchainFailed && canRetry ? (
           <Button size="sm" variant="outline" onClick={onRetry} disabled={retrying}>
@@ -184,7 +190,8 @@ function RevocationStatus({
       <p className="mt-1">
         {r.confirmedAt ? (
           <>
-            Revocation recorded on-chain {formatDateTime(r.confirmedAt)}
+            Revocation confirmed on-chain {formatDateTime(r.confirmedAt)}
+            {r.blockNumber && <> · Block {r.blockNumber}</>}
             {r.explorerUrl && (
               <>
                 {' · '}
@@ -204,7 +211,7 @@ function RevocationStatus({
         ) : onchainFailed ? (
           `Writing the revocation on-chain failed${c.anchoring?.lastError ? ` (${c.anchoring.lastError})` : ''}.`
         ) : (
-          'Recording the revocation on-chain…'
+          'Pending: the blockchain still shows this certificate as valid until the revocation transaction is confirmed.'
         )}
       </p>
     </Callout>
@@ -213,7 +220,7 @@ function RevocationStatus({
 
 export function CertificateDetailPage() {
   const { id = '' } = useParams();
-  const { isAdmin, isApproved } = useAuth();
+  const { isAdmin, isApproved, institution } = useAuth();
   const query = useCertificate(id);
   const revoke = useRevokeCertificate(id);
   const retry = useRetryAnchoring(id);
@@ -330,6 +337,7 @@ export function CertificateDetailPage() {
           onRetry={runRetry}
           retrying={retry.isPending}
         />
+        <WalletSigningPanel certificate={c} />
         {c.replacedBy && (
           <Callout
             tone="neutral"
@@ -396,7 +404,7 @@ export function CertificateDetailPage() {
                   {formatDate(c.expiryDate)}
                   {c.expired && <span className="ml-2 text-xs text-destructive">Expired</span>}
                   {c.expiringSoon && (
-                    <span className="ml-2 text-xs text-[oklch(0.5_0.12_65)]">Expires soon</span>
+                    <span className="ml-2 text-xs text-amber-ink">Expires soon</span>
                   )}
                 </>
               ) : (
@@ -463,11 +471,56 @@ export function CertificateDetailPage() {
         </div>
       </div>
 
+      {c.status !== 'FAILED' && (
+        <div className="mt-6">
+          <SharePanel
+            voice="institution"
+            cert={{
+              code: c.code,
+              title: c.title,
+              institutionName: institution?.name ?? '',
+              issueDate: c.issueDate,
+              expiryDate: c.expiryDate,
+              state:
+                c.status === 'REVOKED'
+                  ? 'revoked'
+                  : c.status !== 'ISSUED'
+                    ? 'pending'
+                    : c.expired
+                      ? 'expired'
+                      : 'active',
+              demo: !!institution?.isDemo,
+              verifyUrl: c.verifyUrl,
+              recipientName: c.recipientName,
+              grade: c.grade,
+            }}
+          />
+        </div>
+      )}
+
+      <Panel
+        className="mt-6"
+        title="Lifecycle timeline"
+        description="Every recorded step, oldest first. On-chain steps are checked against the blockchain."
+      >
+        <LifecycleTimeline source={{ kind: 'institution', id: c.id }} />
+      </Panel>
+
+      {c.blockchain.txHash && (
+        <Panel
+          className="mt-6"
+          title="Blockchain Proof Explorer"
+          description="Evidence read live from the registry: transactions, events, signer and fees."
+        >
+          <ProofExplorer source={{ kind: 'institution', id: c.id }} />
+        </Panel>
+      )}
+
       <ConfirmDialog
         open={revokeOpen}
         onOpenChange={setRevokeOpen}
         title={`Revoke ${c.code}?`}
-        description="The certificate will immediately show as revoked to anyone who verifies it, and the revocation is recorded on the blockchain. This cannot be undone."
+        description="The certificate is marked revoked in CertiChain straight away. Public verification reads the blockchain, so it shows as revoked only once the revocation transaction is confirmed on-chain (with wallet signing, after you approve it in MetaMask). This cannot be undone."
         confirmLabel="Revoke certificate"
         destructive
         pending={revoke.isPending}

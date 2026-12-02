@@ -1,5 +1,6 @@
 import { ArrowLeft, FileStack, Upload } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import { ClickableRow } from '@/components/clickable-row';
 import { Pagination } from '@/components/controls';
 import {
   DetailItem,
@@ -25,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAuth } from '@/features/auth/auth';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { useUrlState } from '@/lib/useUrlState';
+import { BatchSigningPanel } from '@/features/anchoring/BatchSigningPanel';
 import { useBatch, useBatches } from './api';
 import { ConfirmBatchPanel, RowErrorsTable } from './BatchReview';
 
@@ -54,7 +56,6 @@ function NewBatchButton() {
 }
 
 export function BatchesPage() {
-  const navigate = useNavigate();
   const { page, set } = useUrlState([] as const);
   const query = useBatches(page);
 
@@ -92,17 +93,9 @@ export function BatchesPage() {
                 </TableHeader>
                 <TableBody>
                   {query.data.data.map((b) => (
-                    <TableRow
-                      key={b.id}
-                      className="cursor-pointer"
-                      onClick={() => navigate(`/batches/${b.id}`)}
-                    >
+                    <ClickableRow key={b.id} to={`/batches/${b.id}`}>
                       <TableCell className="max-w-0 py-3 pl-5 sm:max-w-xs">
-                        <Link
-                          to={`/batches/${b.id}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="block truncate font-medium"
-                        >
+                        <Link to={`/batches/${b.id}`} className="block truncate font-medium">
                           {b.fileName}
                         </Link>
                         <span className="block truncate text-xs text-muted-foreground">
@@ -121,7 +114,7 @@ export function BatchesPage() {
                       <TableCell className="pr-5 text-right">
                         <BatchStatusBadge status={b.status} />
                       </TableCell>
-                    </TableRow>
+                    </ClickableRow>
                   ))}
                 </TableBody>
               </Table>
@@ -218,7 +211,7 @@ export function BatchDetailPage() {
                 <Progress value={percent} aria-label="Batch progress" />
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <Stat label="Issued" value={c.ISSUED} tone="text-[oklch(0.45_0.09_185)]" />
+                <Stat label="Issued" value={c.ISSUED} tone="text-teal-ink" />
                 <Stat label="In progress" value={c.PENDING} />
                 <Stat
                   label="Failed"
@@ -242,6 +235,7 @@ export function BatchDetailPage() {
             </div>
           </Panel>
         )}
+        <BatchSigningPanel batch={b} />
         <Panel title="File summary">
           <dl className="grid grid-cols-2 gap-5 sm:grid-cols-4">
             <DetailItem label="Rows in file">{formatNumber(b.totalRows)}</DetailItem>

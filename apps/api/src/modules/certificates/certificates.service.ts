@@ -7,6 +7,7 @@ import {
 import type { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { explorerTxUrl } from '../../blockchain/client';
+import { chainIdForTarget, getRegistryContext } from '../../blockchain/registries';
 import { prisma } from '../../db/prisma';
 import type { Prisma } from '../../generated/prisma/client';
 import { addDays, fromDateOnly, toDateOnly, todayDate } from '../../lib/dates';
@@ -15,7 +16,11 @@ import { paginate } from '../../lib/http';
 import { generateCertificateCode, generateSalt } from '../../lib/ids';
 import { verifyUrl } from '../../pdf/render';
 import { recordAudit } from '../audit/audit.service';
-import { getUsableTemplate, resolveDefaultTemplate } from '../templates/templates.service';
+import {
+  getUsableTemplate,
+  resolveDefaultTemplate,
+  snapshotOf,
+} from '../templates/templates.service';
 import {
   certIdHash,
   computeDataHash,
@@ -50,6 +55,7 @@ export const certificateSelect = {
   revocationReason: true,
   revokeTxHash: true,
   revokeConfirmedAt: true,
+  revokeBlockNumber: true,
   createdAt: true,
   updatedAt: true,
   recipient: { select: { id: true, fullName: true, email: true, externalRef: true } },
@@ -103,6 +109,7 @@ export function serializeCertificate(c: CertificateRow) {
           revokedBy: c.revokedBy,
           txHash: c.revokeTxHash,
           confirmedAt: c.revokeConfirmedAt,
+          blockNumber: c.revokeBlockNumber === null ? null : c.revokeBlockNumber.toString(),
           explorerUrl: explorerTxUrl(c.chainId, c.revokeTxHash),
         }
       : null,
@@ -165,12 +172,43 @@ async function findOwned(institutionId: string, id: string) {
   return c;
 }
 
+/**
+ * Revocations confirmed before the block number was stored: read it from the mined transaction on
+ * the record's own registry (receipt must be successful and addressed to that registry), then keep it.
+ */
+async function fillRevokeBlock(
+  c: Awaited<ReturnType<typeof findOwned>>,
+  target: 'PRODUCTION' | 'SANDBOX',
+) {
+  if (!c.revokeTxHash || !c.revokeConfirmedAt || c.revokeBlockNumber !== null) return c;
+  try {
+    const ctx = await getRegistryContext(target);
+    const receipt = await ctx.reader.provider.getTransactionReceipt(c.revokeTxHash);
+    if (receipt?.status !== 1 || receipt.to?.toLowerCase() !== ctx.registryAddress) return c;
+    return await prisma.certificate.update({
+      where: { id: c.id },
+      data: { revokeBlockNumber: BigInt(receipt.blockNumber) },
+      select: certificateSelect,
+    });
+  } catch {
+    return c; // shown without a block number until the chain can be read
+  }
+}
+
 export async function getCertificate(institutionId: string, id: string) {
-  const c = await findOwned(institutionId, id);
+  const inst = await prisma.institution.findUniqueOrThrow({
+    where: { id: institutionId },
+    select: { registryTarget: true },
+  });
+  const c = await fillRevokeBlock(await findOwned(institutionId, id), inst.registryTarget);
   const job = await prisma.blockchainJob.findFirst({
     where: { certificateIds: { has: id } },
     orderBy: { createdAt: 'desc' },
     select: {
+      id: true,
+      signingMode: true,
+      signerAddress: true,
+      txHash: true,
       type: true,
       status: true,
       attempts: true,
@@ -180,7 +218,13 @@ export async function getCertificate(institutionId: string, id: string) {
       updatedAt: true,
     },
   });
-  return { ...serializeCertificate(c), anchoring: job };
+  return {
+    ...serializeCertificate(c),
+    anchoring: job && {
+      ...job,
+      explorerUrl: explorerTxUrl(c.chainId ?? chainIdForTarget(inst.registryTarget), job.txHash),
+    },
+  };
 }
 
 export async function getCertificatePdf(institutionId: string, id: string) {
@@ -316,6 +360,7 @@ export async function createCertificate(input: CreateCertificateInput, req: Requ
           institutionId,
           recipientId,
           templateId: template.id,
+          templateSnapshot: snapshotOf(template),
           issuedById: auth.user.id,
           dataHash,
           fileHash,
@@ -453,6 +498,7 @@ export async function reissueCertificate(id: string, input: ReissueCertificateIn
           institutionId,
           recipientId: original.recipientId,
           templateId: template.id,
+          templateSnapshot: snapshotOf(template),
           issuedById: auth.user.id,
           replacesCertificateId: id,
           dataHash,

@@ -1,3 +1,4 @@
+import { env } from '../config/env';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { Role } from '../generated/prisma/enums';
 import { forbidden, unauthorized } from '../lib/errors';
@@ -39,6 +40,13 @@ export const requireApprovedInstitution: RequestHandler = (req, _res, next) => {
     throw forbidden(
       'Your institution is awaiting approval. This action is available once it is approved.',
       'INSTITUTION_NOT_APPROVED',
+    );
+  }
+  // Sandbox institutions only work while the server's Demo Mode is on
+  if (req.auth.institution.isDemo && !env.DEMO_MODE_ENABLED) {
+    throw forbidden(
+      'Demo Mode is turned off on this server, so demo institutions cannot issue.',
+      'DEMO_MODE_DISABLED',
     );
   }
   next();

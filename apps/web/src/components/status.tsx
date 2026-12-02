@@ -4,16 +4,17 @@ import type {
   CertificateStatus,
   InstitutionStatus,
   InvitationStatus,
+  WalletPermissionStatus,
 } from '@/lib/types';
 
 type Tone = 'neutral' | 'teal' | 'amber' | 'red' | 'navy';
 
 const TONES: Record<Tone, string> = {
   neutral: 'bg-muted text-muted-foreground ring-border',
-  teal: 'bg-teal-soft text-[oklch(0.42_0.09_185)] ring-[oklch(0.85_0.06_185)]',
-  amber: 'bg-amber-soft text-[oklch(0.48_0.11_65)] ring-[oklch(0.88_0.08_80)]',
-  red: 'bg-red-soft text-[oklch(0.5_0.18_27)] ring-[oklch(0.88_0.06_25)]',
-  navy: 'bg-accent text-primary ring-[oklch(0.88_0.02_260)]',
+  teal: 'bg-teal-soft text-teal-ink ring-teal-ink/25',
+  amber: 'bg-amber-soft text-amber-ink ring-amber-ink/25',
+  red: 'bg-red-soft text-red-ink ring-red-ink/25',
+  navy: 'bg-accent text-primary-strong ring-primary/25',
 };
 
 export function Pill({
@@ -94,4 +95,16 @@ const INVITE: Record<InvitationStatus, Tone> = {
 
 export function InvitationStatusBadge({ status }: { status: InvitationStatus }) {
   return <Pill tone={INVITE[status]}>{status.charAt(0) + status.slice(1).toLowerCase()}</Pill>;
+}
+
+const WALLET_PERMISSION: Record<WalletPermissionStatus, [Tone, string]> = {
+  PENDING_GRANT: ['amber', 'Awaiting platform approval'],
+  ACTIVE: ['teal', 'Authorised on-chain'],
+  PENDING_REVOKE: ['amber', 'Removal pending'],
+  REVOKED: ['neutral', 'Removed'],
+};
+
+export function WalletPermissionBadge({ status }: { status: WalletPermissionStatus }) {
+  const [tone, label] = WALLET_PERMISSION[status];
+  return <Pill tone={tone}>{label}</Pill>;
 }

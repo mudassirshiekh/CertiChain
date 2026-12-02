@@ -3,8 +3,9 @@ import type { Request } from 'express';
 import { prisma } from '../../db/prisma';
 import type { Prisma } from '../../generated/prisma/client';
 import type { InstitutionStatus } from '../../generated/prisma/enums';
-import { conflict, notFound } from '../../lib/errors';
+import { badRequest, conflict, notFound } from '../../lib/errors';
 import { paginate } from '../../lib/http';
+import { cancelPendingGrants } from '../wallet/permissions.service';
 import { recordAudit } from '../audit/audit.service';
 import { institutionSelect } from '../selects';
 
@@ -29,6 +30,29 @@ export async function updateOwnInstitution(input: UpdateInstitutionInput, req: R
   }
   if (input.website !== undefined && (input.website ?? null) !== current.website) {
     data.website = input.website ?? null;
+  }
+  if (input.description !== undefined) {
+    const description = input.description?.trim() || null;
+    if (description !== current.description) data.description = description;
+  }
+  if (
+    input.publicProfileEnabled !== undefined &&
+    input.publicProfileEnabled !== current.publicProfileEnabled
+  ) {
+    if (input.publicProfileEnabled) {
+      // Publishing is an explicit, informed opt-in, and never bypasses production approval
+      if (input.acknowledgePublic !== true) {
+        throw badRequest('Confirm what becomes public before publishing', 'ACK_REQUIRED');
+      }
+      if (current.status !== 'APPROVED') {
+        throw conflict(
+          'Only an approved institution can publish a public profile',
+          'PROFILE_NOT_APPROVED',
+        );
+      }
+      data.publicProfileEnabledAt = new Date();
+    }
+    data.publicProfileEnabled = input.publicProfileEnabled;
   }
   const changedFields = Object.keys(data);
   if (changedFields.length === 0) return current;
@@ -122,6 +146,8 @@ export async function changeInstitutionStatus(
     if (input.status !== 'APPROVED') {
       // Immediately sign out everyone at a suspended/rejected institution
       await tx.session.deleteMany({ where: { user: { institutionId: id } } });
+      // Pending wallet requests can never be granted; active wallets show up as a suspension task
+      await cancelPendingGrants(tx, id, 'INSTITUTION_' + input.status, req);
     }
     await recordAudit(tx, {
       action: 'INSTITUTION_STATUS_CHANGED',

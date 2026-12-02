@@ -38,3 +38,57 @@ export function useDeleteTemplate() {
     onSuccess: () => qc.invalidateQueries({ queryKey: templateKeys.all }),
   });
 }
+
+export function useTemplate(id: string) {
+  return useQuery({
+    queryKey: [...templateKeys.all, id],
+    queryFn: ({ signal }) => api.get<Template>(`/api/templates/${id}`, undefined, signal),
+    staleTime: 0,
+  });
+}
+
+export function useCreateFromStarter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { key: string; name?: string }) =>
+      api.post<Template>('/api/templates/from-starter', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: templateKeys.all }),
+  });
+}
+
+export function useDuplicateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Template>(`/api/templates/${id}/duplicate`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: templateKeys.all }),
+  });
+}
+
+export function useUploadAsset() {
+  return useMutation({
+    mutationFn: (file: Blob) =>
+      api.postFile<{ id: string; mimeType: string; sizeBytes: number }>(
+        '/api/templates/assets',
+        file,
+      ),
+  });
+}
+
+export function useUploadBackground() {
+  return useMutation({
+    mutationFn: (file: Blob) =>
+      api.postFile<{ id: string; width: number; height: number; kind: string }>(
+        '/api/templates/assets?kind=background',
+        file,
+      ),
+  });
+}
+
+export function useImportBackground() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { assetId: string; name?: string; fit?: 'contain' | 'cover' | 'fill' }) =>
+      api.post<Template>('/api/templates/import-background', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: templateKeys.all }),
+  });
+}

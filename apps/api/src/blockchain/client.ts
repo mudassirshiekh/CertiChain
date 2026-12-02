@@ -97,10 +97,8 @@ export function createChainClient(config: ChainConfig): ChainClient {
   };
 }
 
-/** Block explorer link for a transaction, when the chain has a public explorer. */
-export function explorerTxUrl(chainId: number | null, txHash: string | null): string | null {
-  if (!txHash) return null;
-  if (chainId === 11155111) return `https://sepolia.etherscan.io/tx/${txHash}`;
-  if (chainId === 1) return `https://etherscan.io/tx/${txHash}`;
-  return null;
-}
+/**
+ * Block explorer link for a transaction, when the chain has a public explorer (Ethereum,
+ * Sepolia, BSC Testnet). Chains are defined once in @certichain/shared.
+ */
+export { explorerTxUrl } from '@certichain/shared';

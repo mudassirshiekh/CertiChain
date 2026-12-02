@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FilterBar, Pagination, SearchInput } from '@/components/controls';
 import { EmptyState, ErrorState, PageHeader, Panel, TableSkeleton } from '@/components/page';
+import { Badge } from '@/components/ui/badge';
 import { InstitutionStatusBadge } from '@/components/status';
 import { Button } from '@/components/ui/button';
 import {
@@ -147,7 +148,14 @@ export function InstitutionsPage() {
                   {query.data.data.map((inst) => (
                     <TableRow key={inst.id}>
                       <TableCell className="max-w-0 py-3 pl-5 sm:max-w-sm">
-                        <span className="block truncate font-medium">{inst.name}</span>
+                        <span className="block truncate font-medium">
+                          {inst.name}
+                          {inst.isDemo && (
+                            <Badge variant="secondary" className="ml-2 align-middle">
+                              Demo
+                            </Badge>
+                          )}
+                        </span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {inst.contactEmail}
                           {inst.website && (

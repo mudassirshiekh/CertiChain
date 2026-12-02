@@ -1,6 +1,7 @@
 import { CERTIFICATE_STATUSES, type CertificateListQuery } from '@certichain/shared';
 import { Award, Plus, SearchX } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
+import { ClickableRow } from '@/components/clickable-row';
 import { FilterBar, Pagination, SearchInput } from '@/components/controls';
 import { EmptyState, ErrorState, PageHeader, Panel, TableSkeleton } from '@/components/page';
 import { CertificateStatusBadge } from '@/components/status';
@@ -72,7 +73,6 @@ export function IssueButton() {
 }
 
 export function CertificatesPage() {
-  const navigate = useNavigate();
   const { values, page, set, hasFilters, clear } = useUrlState([
     'search',
     'status',
@@ -193,16 +193,11 @@ export function CertificatesPage() {
                     className={query.isFetching ? 'opacity-70 transition-opacity' : undefined}
                   >
                     {query.data.data.map((c) => (
-                      <TableRow
-                        key={c.id}
-                        className="cursor-pointer"
-                        onClick={() => navigate(`/certificates/${c.id}`)}
-                      >
+                      <ClickableRow key={c.id} to={`/certificates/${c.id}`}>
                         <TableCell className="max-w-0 py-3 pl-5 sm:max-w-xs">
                           <Link
                             to={`/certificates/${c.id}`}
                             className="block truncate font-medium text-foreground focus-visible:underline focus-visible:outline-none"
-                            onClick={(e) => e.stopPropagation()}
                           >
                             {c.recipientName}
                           </Link>
@@ -218,9 +213,7 @@ export function CertificatesPage() {
                         </TableCell>
                         <TableCell className="hidden text-muted-foreground tabular lg:table-cell">
                           {c.expiryDate ? (
-                            <span
-                              className={c.expiringSoon ? 'text-[oklch(0.5_0.12_65)]' : undefined}
-                            >
+                            <span className={c.expiringSoon ? 'text-amber-ink' : undefined}>
                               {formatDate(c.expiryDate)}
                             </span>
                           ) : (
@@ -230,7 +223,7 @@ export function CertificatesPage() {
                         <TableCell className="pr-5 text-right">
                           <CertificateStatusBadge status={c.status} expired={c.expired} />
                         </TableCell>
-                      </TableRow>
+                      </ClickableRow>
                     ))}
                   </TableBody>
                 </Table>

@@ -8,6 +8,9 @@ import {
 import { Router } from 'express';
 import { parse } from '../../lib/http';
 import { requireApprovedInstitution, requireRole, tenantId } from '../../middleware/auth';
+import { reportsForCertificate } from '../proof/reports.service';
+import { getInstitutionProof } from '../proof/proof.service';
+import { getInstitutionTimeline } from '../proof/timeline.service';
 import {
   createCertificate,
   getCertificate,
@@ -35,6 +38,22 @@ export function createCertificatesRouter() {
   router.get('/:id', async (req, res) => {
     const { id } = parse(idParamSchema, req.params);
     res.json(await getCertificate(tenantId(req), id));
+  });
+
+  router.get('/:id/proof', async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    res.json(await getInstitutionProof(tenantId(req), id));
+  });
+
+  router.get('/:id/reports', async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    await getCertificate(tenantId(req), id); // 404 for another institution's certificate
+    res.json(await reportsForCertificate(tenantId(req), id));
+  });
+
+  router.get('/:id/timeline', async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    res.json(await getInstitutionTimeline(tenantId(req), id));
   });
 
   router.get('/:id/pdf', async (req, res) => {

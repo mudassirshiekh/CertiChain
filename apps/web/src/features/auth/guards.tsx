@@ -30,6 +30,13 @@ export function GuestOnly() {
   return <Outlet />;
 }
 
+/** Institution and platform pages: students are sent to their own portal. */
+export function StaffOnly() {
+  const { role } = useAuth();
+  if (role === 'STUDENT') return <Navigate to="/student" replace />;
+  return <Outlet />;
+}
+
 export function HomeRedirect() {
   const { me, isLoading } = useAuth();
   if (isLoading) return <FullPageSpinner />;

@@ -27,6 +27,7 @@ export interface IssuingInstitution {
   name: string;
   logo: Uint8Array | null;
   logoMimeType: string | null;
+  isDemo: boolean;
 }
 
 export const issuingInstitutionSelect = {
@@ -34,6 +35,7 @@ export const issuingInstitutionSelect = {
   name: true,
   logo: true,
   logoMimeType: true,
+  isDemo: true,
   status: true,
 } satisfies Prisma.InstitutionSelect;
 
@@ -55,20 +57,39 @@ export function computeDataHash(institutionId: string, f: CertificateFields) {
 /** Renders the PDF once; its SHA-256 becomes the permanent file fingerprint. */
 export async function renderDocument(
   institution: IssuingInstitution,
-  template: { layout: TemplateLayout; config: unknown },
+  template: { layout: TemplateLayout; config: unknown; design?: unknown },
   f: CertificateFields,
 ) {
   const pdf = await renderCertificatePdf({ ...f, institution, template });
   return { pdf, fileHash: sha256Bytes(pdf) };
 }
 
+/**
+ * Queues an anchoring job. Institutions in WALLET signing mode get an AWAITING_SIGNATURE job that
+ * only one of their authorised wallets can complete; the server's relayer never touches it, and a
+ * wallet job is never silently converted to server signing.
+ */
 export async function queueBlockchainJob(
   db: Db,
   type: BlockchainJobType,
   certificateIds: string[],
 ) {
+  const owner = await db.certificate.findFirst({
+    where: { id: { in: certificateIds } },
+    select: { institutionId: true, institution: { select: { signingMode: true } } },
+  });
+  const wallet = owner?.institution.signingMode === 'WALLET';
   return db.blockchainJob.create({
-    data: { type, certificateIds, maxAttempts: env.CHAIN_MAX_ATTEMPTS },
+    data: {
+      type,
+      certificateIds,
+      maxAttempts: env.CHAIN_MAX_ATTEMPTS,
+      ...(wallet && {
+        status: 'AWAITING_SIGNATURE' as const,
+        signingMode: 'WALLET' as const,
+        institutionId: owner!.institutionId,
+      }),
+    },
   });
 }
 

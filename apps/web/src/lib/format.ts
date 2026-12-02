@@ -10,6 +10,8 @@ const dateTimeFmt = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
+  timeZone: 'UTC',
 });
 const numberFmt = new Intl.NumberFormat('en-GB');
 const relativeFmt = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -21,11 +23,11 @@ export function formatDate(value: string | null | undefined) {
   return Number.isNaN(d.getTime()) ? '—' : dateFmt.format(d);
 }
 
-/** Moment in time, shown in the viewer's local time zone. */
+/** Moment in time, always shown in UTC so every screen and the PDF agree (e.g. 30 Nov 2026, 19:47 UTC). */
 export function formatDateTime(value: string | null | undefined) {
   if (!value) return '—';
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? '—' : dateTimeFmt.format(d);
+  return Number.isNaN(d.getTime()) ? '—' : `${dateTimeFmt.format(d)} UTC`;
 }
 
 export const formatNumber = (n: number) => numberFmt.format(n);

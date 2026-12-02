@@ -12,6 +12,7 @@ import type { AuditLog, Certificate, Paginated } from '@/lib/types';
 import { useAuditLogs } from '../admin/api';
 import { actionLabel, describeAudit } from '../activity/describe';
 import { IssueButton } from '../certificates/CertificatesPage';
+import { QuickActions, StatusDonut, SystemStatus, VerificationActivity } from './DashboardWidgets';
 
 /** Total for a filtered list, using the real list endpoints (pageSize 1 → only the count matters). */
 const countQuery = (path: string, query: Record<string, string>) => ({
@@ -79,7 +80,7 @@ function StatTiles() {
           <Link
             key={t.key}
             to={t.to}
-            className="group rounded-xl border bg-card px-4 py-3.5 shadow-[0_1px_2px_rgb(15_27_61/0.04)] transition-colors hover:border-foreground/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="group surface-card px-4 py-3.5 transition-all hover:-translate-y-0.5 hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <p className="text-xs text-muted-foreground">{t.label}</p>
             {r.isLoading ? (
@@ -148,7 +149,7 @@ function MonthlyChart() {
                   tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
                 />
                 <Tooltip
-                  cursor={{ fill: 'var(--accent)' }}
+                  cursor={{ fill: 'var(--accent)', opacity: 0.6 }}
                   content={({ active, payload }) => {
                     const d = payload?.[0]?.payload as (typeof data)[number] | undefined;
                     if (!active || !d) return null;
@@ -162,7 +163,13 @@ function MonthlyChart() {
                     );
                   }}
                 />
-                <Bar dataKey="count" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                <Bar
+                  dataKey="count"
+                  fill="var(--chart-1)"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={36}
+                  animationDuration={500}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -315,11 +322,17 @@ export function DashboardPage() {
       />
       <div className="grid grid-cols-1 gap-6">
         <StatTiles />
+        <QuickActions />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <MonthlyChart />
-          {isAdmin ? <RecentActivity /> : <RecentCertificates />}
+          <StatusDonut />
         </div>
-        {isAdmin && <RecentCertificates />}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <RecentCertificates />
+          {isAdmin ? <RecentActivity /> : <VerificationActivity />}
+          {isAdmin ? <VerificationActivity /> : <SystemStatus />}
+        </div>
+        {isAdmin && <SystemStatus />}
       </div>
     </>
   );
