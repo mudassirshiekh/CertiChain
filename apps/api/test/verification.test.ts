@@ -86,6 +86,7 @@ describe('GET /api/public/verify/certificates/:code', () => {
         'expiryDate',
         'institutionName',
         'institutionSlug',
+        'institutionStanding',
         'issueDate',
         'recipientName',
         'registry',
@@ -100,6 +101,7 @@ describe('GET /api/public/verify/certificates/:code', () => {
       title: 'Advanced Compiler Design',
       institutionName: 'Alpha University',
       institutionSlug: null,
+      institutionStanding: 'VERIFIED',
       demo: false,
       registry: { chainId: 31337, address: '0x5fbdb2315678afecb367f032d93f642f64180aa3' },
       issueDate: isoDate(-1),
@@ -120,6 +122,27 @@ describe('GET /api/public/verify/certificates/:code', () => {
     ]) {
       expect(res.text).not.toContain(secret);
     }
+  });
+
+  it('reports the institution’s current standing, on both ID and file lookups', async () => {
+    const { c } = await issue();
+    await anchor(c.id);
+    for (const [data, standing] of [
+      [{ onchainSuspended: true }, 'SUSPENDED'],
+      [{ onchainSuspended: false, status: 'SUSPENDED' }, 'SUSPENDED'],
+      [{ status: 'PENDING' }, 'PENDING'],
+      [{ status: 'APPROVED', isDemo: true }, 'DEMO'],
+      [{ isDemo: false }, 'VERIFIED'],
+    ] as const) {
+      await prisma.institution.update({ where: { id: t.instA.id }, data });
+      const res = await byCode(c.code);
+      expect(res.body.certificate.institutionStanding, standing).toBe(standing);
+    }
+    const row = await prisma.certificate.update({
+      where: { id: c.id },
+      data: { fileHash: `0x${'12'.repeat(32)}` },
+    });
+    expect((await byFile(row.fileHash!)).body.certificate.institutionStanding).toBe('VERIFIED');
   });
 
   it('normalises the ID (case, whitespace) like the rest of the app', async () => {

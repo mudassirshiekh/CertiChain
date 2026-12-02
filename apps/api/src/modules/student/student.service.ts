@@ -8,6 +8,7 @@ import type { Request } from 'express';
 import { prisma } from '../../db/prisma';
 import type { Prisma } from '../../generated/prisma/client';
 import { toDateOnly, todayDate } from '../../lib/dates';
+import { standingOf } from '../institutions/profile.service';
 import { notFound } from '../../lib/errors';
 import { paginate } from '../../lib/http';
 import { verifyUrl } from '../../pdf/render';
@@ -34,7 +35,15 @@ const select = {
   anchoredAt: true,
   revokedAt: true,
   institution: {
-    select: { id: true, name: true, isDemo: true, slug: true, publicProfileEnabled: true },
+    select: {
+      id: true,
+      name: true,
+      isDemo: true,
+      status: true,
+      onchainSuspended: true,
+      slug: true,
+      publicProfileEnabled: true,
+    },
   },
 } satisfies Prisma.CertificateSelect;
 type Row = Prisma.CertificateGetPayload<{ select: typeof select }>;
@@ -62,6 +71,7 @@ function present(row: Row): StudentCertificate {
       id: row.institution.id,
       name: row.institution.name,
       demo: row.institution.isDemo,
+      verified: standingOf(row.institution) === 'VERIFIED',
       profileSlug: row.institution.publicProfileEnabled ? row.institution.slug : null,
     },
     verifyUrl: verifyUrl(row.code),

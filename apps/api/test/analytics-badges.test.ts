@@ -490,6 +490,17 @@ describe('skill badges', () => {
     ).toBe(400);
     expect((await a.get('/api/student/badges')).status).toBe(403);
 
+    // A suspended institution cannot be used for promotion, even with consent already given
+    await prisma.institution.update({ where: { id: t.instA.id }, data: { status: 'SUSPENDED' } });
+    expect((await s.get(`/api/student/badges/${award.id}`)).body).toMatchObject({
+      canShare: false,
+      institution: { verified: false },
+    });
+    expect(
+      (await s.put(`/api/student/badges/${award.id}/share-consent`).send({ consent: true })).status,
+    ).toBe(409);
+    await prisma.institution.update({ where: { id: t.instA.id }, data: { status: 'APPROVED' } });
+
     // Revocation withdraws sharing
     await a.post(`/api/badges/awards/${award.id}/revoke`).send({ reason: 'Policy breach' });
     const after = (await s.get(`/api/student/badges/${award.id}`)).body;

@@ -136,6 +136,18 @@ describe('claiming certificates', () => {
     expect(summary).toMatchObject({ total: 1, active: 1, revoked: 0 });
     const mine = (await s.get(`/api/student/certificates/${c.id}`)).body;
     expect(mine).toMatchObject({ code: row.code, state: 'active', pdfReady: true });
+    expect(mine.institution).toMatchObject({ demo: false, verified: true });
+    await prisma.institution.update({
+      where: { id: t.instA.id },
+      data: { onchainSuspended: true },
+    });
+    expect((await s.get(`/api/student/certificates/${c.id}`)).body.institution.verified).toBe(
+      false,
+    );
+    await prisma.institution.update({
+      where: { id: t.instA.id },
+      data: { onchainSuspended: false },
+    });
     // Sharing uses the canonical public link built from APP_URL; the student sees only their own data
     expect(mine.verifyUrl).toBe(`${env.APP_URL.replace(/\/$/, '')}/verify/${row.code}`);
     expect(mine.recipientName).toBe('Stella Student');

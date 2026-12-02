@@ -2,6 +2,7 @@ import net from 'node:net';
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../src/config/env';
+import { flushEmailTasks } from '../src/modules/auth/email.service';
 import { mailMode, outbox, sendMail } from '../src/lib/mailer';
 import { agent, loginAs, makeApp, PASSWORD, prisma, resetDb, seedTenants } from './helpers';
 
@@ -41,6 +42,42 @@ async function student(email = `st${++n}@example.com`) {
   expect(res.status, res.text).toBe(201);
   return { s, email, id: res.body.user.id as string };
 }
+
+describe('background email work', () => {
+  it('is awaited by the flush that cleanup relies on, including the registration email', async () => {
+    // Holding the token table makes the queued verification email's write wait
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const blocker = prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe('LOCK TABLE "user_tokens" IN EXCLUSIVE MODE');
+        locked();
+        await released;
+      },
+      { timeout: 20_000 },
+    );
+    await isLocked;
+
+    let flushed = false;
+    let flush: Promise<void> | undefined;
+    try {
+      const { id } = await student(); // registration itself never waits for email
+      flush = flushEmailTasks().then(() => void (flushed = true));
+      await settle();
+      expect(flushed).toBe(false);
+      release();
+      await blocker;
+      await flush;
+      expect(await prisma.userToken.count({ where: { userId: id } })).toBe(1);
+    } finally {
+      release();
+      await blocker;
+      await flush;
+    }
+  });
+});
 
 describe('email verification', () => {
   it('starts unverified, sends a single-use hashed link, and verifies exactly once', async () => {

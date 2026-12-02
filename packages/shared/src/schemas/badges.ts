@@ -139,7 +139,8 @@ export interface PublicBadge extends BadgeDesign {
   expiresAt: string | null;
   /** Recipient shown only as first name + last initial: no email or full name */
   recipientLabel: string;
-  institution: { name: string; slug: string | null; isDemo: boolean };
+  /** `verified`: approved, not suspended and not a sandbox right now */
+  institution: { name: string; slug: string | null; isDemo: boolean; verified: boolean };
   demo: boolean;
   linkedCertificate: LinkedCertificateEvidence | null;
   /** The badge record itself is a database record: it is never anchored on a blockchain */
@@ -149,7 +150,7 @@ export interface PublicBadge extends BadgeDesign {
 export interface StudentBadge extends PublicBadge {
   id: string;
   shareConsent: boolean;
-  /** Active, non-demo and consented: only then may it be promoted on social media */
+  /** Active, from a verified institution and consented: only then may it be promoted */
   canShare: boolean;
 }
 

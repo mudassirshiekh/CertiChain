@@ -118,6 +118,18 @@ describe('results', () => {
     expect(res.body.limitations.length).toBeGreaterThan(2);
   });
 
+  it('is inconclusive, never valid, when the issuer or the revocation state is in doubt', async () => {
+    const { a, c, row } = await anchored();
+    const status = async () => (await verify([{ code: row.code }])).body.results[0].status;
+    expect(await status()).toBe('VALID');
+    await prisma.institution.update({ where: { id: t.instA.id }, data: { status: 'SUSPENDED' } });
+    expect(await status()).toBe('INCONCLUSIVE');
+    await prisma.institution.update({ where: { id: t.instA.id }, data: { status: 'APPROVED' } });
+    // Revocation requested but not yet on the blockchain: not a pass
+    await a.post(`/api/certificates/${c.id}/revoke`).send({ reason: 'Issued in error' });
+    expect(await status()).toBe('INCONCLUSIVE');
+  });
+
   it('never calls a sandbox (Demo) credential valid, and links only published profiles', async () => {
     const { row } = await anchored();
     await prisma.institution.update({

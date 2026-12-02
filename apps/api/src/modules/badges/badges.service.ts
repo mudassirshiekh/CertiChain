@@ -24,6 +24,7 @@ import { generateBadgeCode } from '../../lib/ids';
 import { readImageInfo } from '../../lib/imageSize';
 import { getAuth, tenantId } from '../../middleware/auth';
 import { recordAudit } from '../audit/audit.service';
+import { standingOf } from '../institutions/profile.service';
 
 type Snapshot = {
   name: string;
@@ -400,7 +401,16 @@ export async function revokeAward(
 // ── Public + student views ──
 
 const publicInclude = {
-  institution: { select: { name: true, slug: true, isDemo: true, publicProfileEnabled: true } },
+  institution: {
+    select: {
+      name: true,
+      slug: true,
+      isDemo: true,
+      status: true,
+      onchainSuspended: true,
+      publicProfileEnabled: true,
+    },
+  },
   recipient: { select: { fullName: true } },
   certificate: {
     select: {
@@ -456,6 +466,7 @@ function presentPublic(a: PublicRow): PublicBadge {
       name: a.institution.name,
       slug: a.institution.publicProfileEnabled ? a.institution.slug : null,
       isDemo: a.institution.isDemo,
+      verified: standingOf(a.institution) === 'VERIFIED',
     },
     demo: a.institution.isDemo,
     linkedCertificate: evidence(a.certificate),
@@ -489,7 +500,7 @@ const toStudent = (a: PublicRow): StudentBadge => {
     ...p,
     id: a.id,
     shareConsent: consent,
-    canShare: consent && p.state === 'active' && !p.demo,
+    canShare: consent && p.state === 'active' && !p.demo && p.institution.verified,
   };
 };
 
@@ -523,11 +534,13 @@ export async function setShareConsent(id: string, consent: boolean, req: Request
   });
   if (!row) throw notFound('Badge not found');
   const p = presentPublic(row);
-  if (consent && (p.demo || p.state !== 'active')) {
+  if (consent && (p.demo || p.state !== 'active' || !p.institution.verified)) {
     throw conflict(
       p.demo
         ? 'Demo badges are test records and cannot be promoted'
-        : 'Only an active badge can be promoted',
+        : p.state !== 'active'
+          ? 'Only an active badge can be promoted'
+          : 'Badges can only be promoted while the institution is verified',
       'BADGE_NOT_SHAREABLE',
     );
   }

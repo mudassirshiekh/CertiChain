@@ -34,10 +34,15 @@ const VERDICT_STATUS: Record<AnalysisVerdict, EmployerStatus | 'VALIDISH'> = {
   INCONCLUSIVE: 'INCONCLUSIVE',
 };
 
-export function employerStatus(a: Pick<SecurityAnalysis, 'verdict' | 'demo'>): EmployerStatus {
+export function employerStatus(
+  a: Pick<SecurityAnalysis, 'verdict' | 'demo' | 'checks'>,
+): EmployerStatus {
   const s = VERDICT_STATUS[a.verdict];
-  if (s === 'VALIDISH') return a.demo ? 'DEMO' : 'VALID'; // sandbox is never a real achievement
-  return s;
+  if (s !== 'VALIDISH') return s;
+  if (a.demo) return 'DEMO'; // sandbox is never a real achievement
+  // An intact record is only valid while the issuer's standing is positively established
+  const trusted = a.checks.some((c) => c.id === 'issuer' && c.status === 'PASSED');
+  return trusted ? 'VALID' : 'INCONCLUSIVE';
 }
 
 async function mapPool<T, R>(items: T[], size: number, fn: (item: T, i: number) => Promise<R>) {

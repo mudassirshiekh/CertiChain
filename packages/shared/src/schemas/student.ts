@@ -54,7 +54,14 @@ export interface StudentCertificate {
   issueDate: string;
   expiryDate: string | null;
   state: StudentCertificateState;
-  institution: { id: string; name: string; demo: boolean; profileSlug: string | null };
+  /** `verified`: approved, not suspended and not a sandbox right now */
+  institution: {
+    id: string;
+    name: string;
+    demo: boolean;
+    verified: boolean;
+    profileSlug: string | null;
+  };
   verifyUrl: string;
   pdfReady: boolean;
   anchored: boolean;

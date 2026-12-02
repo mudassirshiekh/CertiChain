@@ -391,6 +391,12 @@ async function analyseRecord(
     headline = 'This certificate has been revoked';
     summary =
       'The issuing institution revoked this certificate on the blockchain. It is no longer valid.';
+  } else if (dbRevoked) {
+    // Not proven on the chain yet, so not a revoked verdict; but never a pass either
+    verdict = 'INCONCLUSIVE';
+    headline = 'Revocation requested, not yet on the blockchain';
+    summary =
+      'The issuing institution has asked to revoke this certificate and the blockchain has not caught up. Do not rely on it; contact the institution or check again later.';
   } else if (expired) {
     verdict = 'EXPIRED';
     headline = 'This certificate has expired';

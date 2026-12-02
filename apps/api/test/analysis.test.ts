@@ -109,10 +109,10 @@ describe('certificate security analysis', () => {
   it('reports revocation from the registry, expiry as the platform record only, and demo status', async () => {
     const { a, c, row } = await anchored();
     await a.post(`/api/certificates/${c.id}/revoke`).send({ reason: 'Issued in error' });
-    // Requested but not on the chain: a warning, not a revoked verdict
+    // Requested but not on the chain: a warning, not a revoked verdict, and never a pass
     let r = (await analyse({ code: row.code })).body;
     expect(statusOf(r, 'revocation')).toBe('WARNING');
-    expect(r.verdict).toBe('REGISTERED_ID_ONLY');
+    expect(r.verdict).toBe('INCONCLUSIVE');
     await drain();
     r = (await analyse({ code: row.code, fileHash: row.fileHash! })).body;
     expect(r.verdict).toBe('REVOKED');

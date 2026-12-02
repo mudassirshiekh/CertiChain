@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PublicInstitutionStanding } from './institutionProfile';
 
 // ───────────────────────────── Public verification ─────────────────────────────
 
@@ -31,6 +32,11 @@ export interface PublicCertificate {
   institutionName: string;
   /** Public profile address, only when the institution has opted in to a public profile */
   institutionSlug: string | null;
+  /**
+   * The institution's current standing in CertiChain's records. The blockchain proves integrity
+   * only; without VERIFIED here a record must not be presented as a genuine credential.
+   */
+  institutionStanding: PublicInstitutionStanding;
   /** True for records from a sandbox (Demo Mode) institution: unverified test data, not a real credential. */
   demo: boolean;
   /** The chain and registry contract holding this record (null if unknown). */

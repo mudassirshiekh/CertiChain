@@ -28,6 +28,7 @@ export const institutionSelect = {
   statusReason: true,
   onchainIssuerId: true,
   isDemo: true,
+  onchainSuspended: true,
   approvedAt: true,
   createdAt: true,
   updatedAt: true,

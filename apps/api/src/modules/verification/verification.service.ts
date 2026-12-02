@@ -9,6 +9,7 @@ import type { VerificationMethod, VerificationResult } from '../../generated/pri
 import { addDays, todayDate, toDateOnly } from '../../lib/dates';
 import { notFound } from '../../lib/errors';
 import { logger } from '../../lib/logger';
+import { standingOf } from '../institutions/profile.service';
 
 /** Verifier IP hashes are kept for 90 days, then erased; the anonymous event remains. */
 export const VERIFICATION_IP_RETENTION_DAYS = 90;
@@ -28,7 +29,16 @@ const publicSelect = {
   anchoredAt: true,
   chainId: true,
   contractAddress: true,
-  institution: { select: { name: true, isDemo: true, slug: true, publicProfileEnabled: true } },
+  institution: {
+    select: {
+      name: true,
+      isDemo: true,
+      status: true,
+      onchainSuspended: true,
+      slug: true,
+      publicProfileEnabled: true,
+    },
+  },
 } satisfies Prisma.CertificateSelect;
 
 type PublicRow = Prisma.CertificateGetPayload<{ select: typeof publicSelect }>;
@@ -59,6 +69,7 @@ function toPublicCertificate(row: PublicRow, status: PublicCertificateStatus): P
     institutionName: row.institution.name,
     institutionSlug: row.institution.publicProfileEnabled ? row.institution.slug : null,
     demo: row.institution.isDemo,
+    institutionStanding: standingOf(row.institution),
     // Where the record lives, so a verifier reads the right registry (also for historical records)
     registry:
       row.chainId !== null && row.contractAddress

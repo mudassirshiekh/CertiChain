@@ -124,9 +124,9 @@ export async function sendVerificationEmail(
   return { outcome: 'sent' };
 }
 
-/** Fire and forget: registration never waits for, or fails because of, email. */
+/** Fire and forget: registration never waits for, or fails because of, email. Still tracked: it writes. */
 export function queueVerificationEmail(userId: string) {
-  void sendVerificationEmail(userId).catch((err: unknown) =>
+  void track(sendVerificationEmail(userId)).catch((err: unknown) =>
     logger.error(
       { err: err instanceof Error ? err.message : 'unknown' },
       'Verification email failed',
