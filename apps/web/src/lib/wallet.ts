@@ -1,9 +1,9 @@
 import { getChain } from '@certichain/shared';
 
 /**
- * Minimal MetaMask client over the standard EIP-1193 provider interface. The browser only reads
- * the account and network, switches networks and signs sign-in messages (personal_sign). It never
- * sends transactions here, and signature verification happens on the server.
+ * Minimal MetaMask client over the standard EIP-1193 provider interface: account, network and
+ * permission reads, network switching, sign-in messages (personal_sign) and the contract calls the
+ * server prepared. Signature and transaction verification happen on the server.
  */
 
 export interface Eip1193Provider {
@@ -24,51 +24,76 @@ export type WalletErrorCode =
   | 'PENDING'
   | 'NO_ACCOUNT'
   | 'ACCOUNT_CHANGED'
+  | 'NETWORK_NOT_PERMITTED'
   | 'UNSUPPORTED_CHAIN'
   | 'DISCONNECTED'
   | 'PROVIDER';
 
 export class WalletError extends Error {
+  /** Sanitised technical detail for support (no addresses, signatures or message text). */
+  public readonly details?: string;
+
   constructor(
     public readonly code: WalletErrorCode,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; details?: string },
   ) {
     super(message, options);
     this.name = 'WalletError';
+    this.details = options?.details;
   }
 }
 
+/** Removes addresses, hashes and signatures from wallet error text, so it is safe to copy. */
+export function sanitizeWalletText(text: string) {
+  return text
+    .replace(/0x[0-9a-fA-F]{41,}/g, '0x…')
+    .replace(/0x[0-9a-fA-F]{40}/g, '0x(address)')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
+function providerDetails(err: unknown, method?: string) {
+  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+  const text = typeof message === 'string' ? sanitizeWalletText(message) : '';
+  return `${method ?? 'request'}: code ${typeof code === 'number' ? code : 'none'}${text ? `, "${text}"` : ''}`;
+}
+
 /** Maps EIP-1193 / JSON-RPC provider errors to clear, user-facing messages. */
-export function toWalletError(err: unknown): WalletError {
+export function toWalletError(err: unknown, method?: string): WalletError {
   if (err instanceof WalletError) return err;
   const code = (err as { code?: number })?.code;
+  const options = { cause: err, details: providerDetails(err, method) };
   switch (code) {
     case 4001:
-      return new WalletError('REJECTED', 'You cancelled the request in MetaMask.', { cause: err });
+      return new WalletError('REJECTED', 'You cancelled the request in MetaMask.', options);
     case -32002:
       return new WalletError(
         'PENDING',
         'MetaMask already has a request waiting. Open MetaMask to continue.',
-        { cause: err },
+        options,
       );
     case 4100:
+      // MetaMask checks the account against the networks this site may use (EIP-1193 4100)
       return new WalletError(
         'NO_ACCOUNT',
-        'MetaMask has not given this site access to your account. Connect again.',
-        { cause: err },
+        'MetaMask has not given this site access to your account on this network. Select the MetaMask button again to reconnect. If this keeps happening, disconnect this site in MetaMask, then connect again and allow the network when MetaMask asks.',
+        options,
       );
     case 4900:
     case 4901:
       return new WalletError(
         'DISCONNECTED',
         'MetaMask is not connected to the network. Check MetaMask and try again.',
-        { cause: err },
+        options,
       );
     default:
-      return new WalletError('PROVIDER', 'MetaMask could not complete the request. Try again.', {
-        cause: err,
-      });
+      return new WalletError(
+        'PROVIDER',
+        'MetaMask could not complete the request. Try again.',
+        options,
+      );
   }
 }
 
@@ -218,7 +243,7 @@ async function call<T>(provider: Eip1193Provider, method: string, params?: unkno
   try {
     return (await provider.request({ method, ...(params && { params }) })) as T;
   } catch (err) {
-    throw toWalletError(err);
+    throw toWalletError(err, method);
   }
 }
 
@@ -245,6 +270,47 @@ export async function getChainId(provider: Eip1193Provider): Promise<number> {
 
 export const toHexChainId = (chainId: number) => `0x${chainId.toString(16)}`;
 
+interface WalletPermission {
+  parentCapability?: string;
+  caveats?: { type?: string; value?: unknown }[];
+}
+
+/**
+ * The networks this site may use with its accounts, from EIP-2255 `wallet_getPermissions`
+ * (MetaMask reports them as `endowment:permitted-chains`). MetaMask refuses to sign (4100) on a
+ * network outside this list, even though `eth_accounts` still lists the account. `null`: the
+ * wallet does not report networks, so there is nothing to check. Never opens a prompt.
+ */
+export async function getPermittedChainIds(provider: Eip1193Provider): Promise<number[] | null> {
+  let permissions: unknown;
+  try {
+    permissions = await provider.request({ method: 'wallet_getPermissions' });
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(permissions)) return null;
+  const value = (permissions as WalletPermission[])
+    .find((p) => p.parentCapability === 'endowment:permitted-chains')
+    ?.caveats?.find((c) => c.type === 'restrictNetworkSwitching')?.value;
+  if (!Array.isArray(value)) return null;
+  return value.map((id) => parseInt(String(id), 16)).filter((id) => Number.isFinite(id));
+}
+
+/**
+ * Asks MetaMask (EIP-2255 `wallet_requestPermissions`) to let this site use its account on these
+ * networks. MetaMask shows its own connection prompt; nothing is granted without the user.
+ */
+export async function requestNetworkPermission(provider: Eip1193Provider, chainIds: number[]) {
+  await call(provider, 'wallet_requestPermissions', [
+    {
+      eth_accounts: {},
+      'endowment:permitted-chains': {
+        caveats: [{ type: 'restrictNetworkSwitching', value: chainIds.map(toHexChainId) }],
+      },
+    },
+  ]);
+}
+
 /** EIP-3085 parameters for adding a network MetaMask does not know yet. */
 export function addChainParams(chainId: number) {
   const chain = getChain(chainId);
@@ -266,7 +332,9 @@ export async function switchChain(provider: Eip1193Provider, chainId: number) {
       params: [{ chainId: toHexChainId(chainId) }],
     });
   } catch (err) {
-    if ((err as { code?: number })?.code !== 4902) throw toWalletError(err);
+    if ((err as { code?: number })?.code !== 4902) {
+      throw toWalletError(err, 'wallet_switchEthereumChain');
+    }
     await call(provider, 'wallet_addEthereumChain', [addChainParams(chainId)]);
   }
 }
@@ -279,7 +347,6 @@ export function signMessage(provider: Eip1193Provider, address: string, message:
   return call<string>(provider, 'personal_sign', [utf8ToHex(message), address]);
 }
 
-/** Best effort: asks MetaMask to forget this site's account access. */
 /** Sends a contract call from the connected account. MetaMask shows it for approval; nothing is sent silently. */
 export function sendTransaction(
   provider: Eip1193Provider,
@@ -298,6 +365,7 @@ export function sendTransaction(
   ]);
 }
 
+/** Best effort: asks MetaMask to forget this site's account access. */
 export async function revokeAccountAccess(provider: Eip1193Provider) {
   try {
     await provider.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] });

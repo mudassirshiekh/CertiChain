@@ -182,6 +182,8 @@ describe('sign-in with several wallets installed (simulated)', () => {
       'eth_requestAccounts',
       'eth_chainId',
       'eth_accounts',
+      'eth_chainId',
+      'wallet_getPermissions',
       'personal_sign',
     ]);
     expect(phantom.calls).toEqual([]); // Phantom is never asked for anything

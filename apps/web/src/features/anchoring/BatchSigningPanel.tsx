@@ -17,6 +17,7 @@ import { certificateKeys } from '@/features/certificates/api';
 import { formatNumber } from '@/lib/format';
 import type { BatchDetail, BatchSigningChunk } from '@/lib/types';
 import { anchoringKeys, recheckSigning } from './api';
+import { WalletTechnicalDetails } from '@/features/wallet/WalletErrorNotice';
 import { formatNative, PHASE_TEXT, useSignJob, type SignPhase } from './useSignJob';
 
 const STATUS_TEXT: Record<BatchSigningChunk['status'], string> = {
@@ -195,6 +196,7 @@ export function BatchSigningPanel({ batch }: { batch: BatchDetail }) {
             {signer.error}
           </p>
         )}
+        {signer.error && <WalletTechnicalDetails details={signer.errorDetails} />}
 
         {awaiting.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">

@@ -8,6 +8,7 @@ import { certificateKeys } from '@/features/certificates/api';
 import { useAuth } from '@/features/auth/auth';
 import { formatDateTime } from '@/lib/format';
 import type { CertificateDetail } from '@/lib/types';
+import { WalletTechnicalDetails } from '@/features/wallet/WalletErrorNotice';
 import { anchoringKeys, recheckSigning } from './api';
 import { PHASE_TEXT, useSignJob, type SignPhase } from './useSignJob';
 
@@ -125,6 +126,7 @@ export function WalletSigningPanel({ certificate: c }: { certificate: Certificat
           {error}
         </p>
       )}
+      {error && <WalletTechnicalDetails details={signer.errorDetails} />}
       {!mayRevoke && (
         <p className="text-muted-foreground">An institution admin must sign this revocation.</p>
       )}

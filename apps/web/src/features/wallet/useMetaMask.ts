@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectWithMetaMaskMobile } from '@/lib/metamaskConnect';
 import {
   discoverWallets,
+  chainName,
   getChainId,
   getPermittedAccounts,
+  getPermittedChainIds,
   isMetaMaskRdns,
   listenForWallets,
   requestAccount,
+  requestNetworkPermission,
   revokeAccountAccess,
+  toHexChainId,
   sendTransaction,
   signMessage,
   switchChain,
@@ -45,6 +49,8 @@ export function useMetaMask() {
   const connected = useRef(false);
   // Providers with a signature prompt that has not been answered yet
   const signing = useRef(new WeakSet<Eip1193Provider>());
+  // Providers with a network-permission prompt that has not been answered yet
+  const permitting = useRef(new WeakSet<Eip1193Provider>());
 
   /** Forgets the cached account, so the next user action asks MetaMask for access again. */
   const reset = useCallback(() => {
@@ -210,15 +216,61 @@ export function useMetaMask() {
     if (!accounts[0]) {
       throw new WalletError(
         'NO_ACCOUNT',
-        'MetaMask has not given this site access to your account. Connect again.',
+        'MetaMask has not given this site access to your account. MetaMask may be locked, or this site was disconnected. Select the MetaMask button again to reconnect.',
+        { details: 'eth_accounts: no account for this site' },
       );
     }
     setAddress(accounts[0]);
     throw new WalletError(
       'ACCOUNT_CHANGED',
       'The MetaMask account changed. Try again to continue with the current account.',
+      { details: 'eth_accounts: a different account is selected' },
     );
   }, []);
+
+  /**
+   * MetaMask lets an account sign only on networks this site was permitted to use, and switching
+   * to the network the site is already on does not add that permission. So before a signature or
+   * transaction, read the permitted networks and, only if the current one is missing, ask MetaMask
+   * once (its own prompt). Returns true when it asked.
+   */
+  const ensureNetworkAccess = useCallback(async (p: Eip1193Provider) => {
+    const chain = await getChainId(p);
+    const permitted = await getPermittedChainIds(p);
+    if (!permitted || permitted.includes(chain)) return false;
+    const details = `permitted networks: ${permitted.map(toHexChainId).join(', ') || 'none'}; site network: ${toHexChainId(chain)}`;
+    if (permitting.current.has(p)) {
+      throw new WalletError(
+        'PENDING',
+        'MetaMask is already asking to allow this network. Open MetaMask to approve or reject it.',
+        { details },
+      );
+    }
+    permitting.current.add(p);
+    try {
+      await requestNetworkPermission(p, [...new Set([...permitted, chain])]);
+    } finally {
+      permitting.current.delete(p);
+    }
+    const after = await getPermittedChainIds(p);
+    if (after && !after.includes(chain)) {
+      throw new WalletError(
+        'NETWORK_NOT_PERMITTED',
+        `MetaMask has not allowed this site to use your account on ${chainName(chain)}. Select the MetaMask button again and allow ${chainName(chain)} when MetaMask asks.`,
+        { details },
+      );
+    }
+    return true;
+  }, []);
+
+  /** Account permitted, network permitted, and still the same account after any new grant. */
+  const readyToSign = useCallback(
+    async (p: Eip1193Provider, account: string) => {
+      await assertPermitted(p, account);
+      if (await ensureNetworkAccess(p)) await assertPermitted(p, account);
+    },
+    [assertPermitted, ensureNetworkAccess],
+  );
 
   const sign = useCallback(
     async (account: string, message: string) => {
@@ -232,25 +284,25 @@ export function useMetaMask() {
       signing.current.add(p);
       try {
         return await guarded(async () => {
-          await assertPermitted(p, account);
+          await readyToSign(p, account);
           return signMessage(p, account, message);
         });
       } finally {
         signing.current.delete(p);
       }
     },
-    [assertPermitted, guarded, requireProvider],
+    [guarded, readyToSign, requireProvider],
   );
 
   const sendTx = useCallback(
     (account: string, tx: { to: string; data: string; gasLimit?: string }) => {
       const p = requireProvider();
       return guarded(async () => {
-        await assertPermitted(p, account);
+        await readyToSign(p, account);
         return sendTransaction(p, account, tx);
       });
     },
-    [assertPermitted, guarded, requireProvider],
+    [guarded, readyToSign, requireProvider],
   );
 
   return {

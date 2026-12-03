@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { chainName, METAMASK_DOWNLOAD_URL, WalletError } from '@/lib/wallet';
+import { WalletErrorNotice } from './WalletErrorNotice';
+import { toWalletProblem, type WalletProblem } from './walletProblem';
 import { useSlow } from '@/lib/availability';
 import { requestChallenge, useWalletConfig, type WalletProof, type WalletPurpose } from './api';
 import { timing } from './timing';
@@ -50,7 +52,7 @@ export function MetaMaskPanel({
   const config = useWalletConfig();
   const waitingForServer = useSlow(config.isLoading);
   const [phase, setPhase] = useState<Phase>('idle');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<WalletProblem | null>(null);
   const busy = phase !== 'idle';
   // Each attempt gets an id. A cancelled or replaced attempt is ignored if its wallet prompt answers late.
   const attempt = useRef(0);
@@ -115,7 +117,7 @@ export function MetaMaskPanel({
       await onProof({ message, signature });
     } catch (err) {
       if (stale()) return;
-      if (!onError?.(err)) setError(err instanceof WalletError ? err.message : errorMessage(err));
+      if (!onError?.(err)) setError(toWalletProblem(err));
     } finally {
       if (!stale()) {
         inFlight.current = false;
@@ -130,7 +132,7 @@ export function MetaMaskPanel({
     try {
       await wallet.switchNetwork(target);
     } catch (err) {
-      setError(err instanceof WalletError ? err.message : errorMessage(err));
+      setError(toWalletProblem(err));
     } finally {
       setPhase('idle');
     }
@@ -164,7 +166,7 @@ export function MetaMaskPanel({
           Install the extension and reload, or connect the MetaMask app on your phone (QR code on a
           computer, or open the app directly on a phone).
         </p>
-        <FormError message={error} />
+        <WalletErrorNotice problem={error} />
         {configError}
         <div className="flex flex-wrap gap-2">
           <Button
@@ -244,7 +246,7 @@ export function MetaMaskPanel({
           </div>
         </div>
       )}
-      <FormError message={error} />
+      <WalletErrorNotice problem={error} />
       <Button
         type="button"
         variant="outline"
@@ -268,6 +270,13 @@ export function MetaMaskPanel({
           ? PHASE_LABEL[phase as Exclude<Phase, 'idle'>]
           : 'You sign a message in MetaMask. No transaction is sent and it costs no gas.'}
       </p>
+      {!busy && (
+        <p className="text-xs text-muted-foreground">
+          {purpose === 'LINK'
+            ? 'If MetaMask shows a security warning about this site, choose Cancel. Your account is not changed.'
+            : 'If MetaMask shows a security warning about this site, choose Cancel and use your email and password instead.'}
+        </p>
+      )}
       {busy && slow && (
         <div role="status" className="grid gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
           <p className="text-muted-foreground">

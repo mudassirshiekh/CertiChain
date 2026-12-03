@@ -200,6 +200,8 @@ describe('MetaMask sign-in', () => {
       'eth_requestAccounts',
       'eth_chainId',
       'eth_accounts',
+      'eth_chainId',
+      'wallet_getPermissions',
       'personal_sign',
     ]);
     expect(methods).not.toContain('eth_sendTransaction');

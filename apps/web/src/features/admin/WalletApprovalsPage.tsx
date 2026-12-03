@@ -86,7 +86,11 @@ function useRegistryActions() {
       await refresh();
       setReview(null);
     } catch (err) {
-      toast.error(err instanceof WalletError ? err.message : errorMessage(toWalletErrorOrApi(err)));
+      if (err instanceof WalletError) {
+        toast.error(err.message, err.details ? { description: err.details } : undefined);
+      } else {
+        toast.error(errorMessage(toWalletErrorOrApi(err)));
+      }
     } finally {
       setPhase('idle');
     }

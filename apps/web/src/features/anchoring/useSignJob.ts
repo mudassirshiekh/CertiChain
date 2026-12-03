@@ -39,6 +39,8 @@ export function useSignJob(refresh: () => Promise<unknown>) {
   const wallet = useMetaMask();
   const [phase, setPhase] = useState<SignPhase>('idle');
   const [error, setError] = useState<string | null>(null);
+  // Sanitised wallet detail for the last wallet failure (support only)
+  const [errorDetails, setErrorDetails] = useState<string | null>(null);
   const [sentHash, setSentHash] = useState<{ jobId: string; hash: string } | null>(null);
   const [estimate, setEstimate] = useState<PreparedWalletTransaction | null>(null);
   const run = useRef(0);
@@ -62,6 +64,7 @@ export function useSignJob(refresh: () => Promise<unknown>) {
 
   async function sign(jobId: string): Promise<SignOutcome> {
     setError(null);
+    setErrorDetails(null);
     setEstimate(null);
     const id = ++run.current;
     const stale = () => id !== run.current;
@@ -82,6 +85,7 @@ export function useSignJob(refresh: () => Promise<unknown>) {
     } catch (err) {
       if (stale()) return 'failed';
       setError(err instanceof WalletError ? err.message : errorMessage(err));
+      setErrorDetails(err instanceof WalletError ? (err.details ?? null) : null);
       await refresh().catch(() => undefined);
       return 'failed';
     } finally {
@@ -125,5 +129,15 @@ export function useSignJob(refresh: () => Promise<unknown>) {
     return false;
   }
 
-  return { phase, error, setError, sentHash, estimate, sign, retryReport, waitConfirmed };
+  return {
+    phase,
+    error,
+    errorDetails,
+    setError,
+    sentHash,
+    estimate,
+    sign,
+    retryReport,
+    waitConfirmed,
+  };
 }

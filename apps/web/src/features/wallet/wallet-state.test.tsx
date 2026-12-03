@@ -24,6 +24,14 @@ function installWallet() {
     signError: null as number | null,
     holdSignature: false,
     release: () => undefined as void,
+    /** Networks this site may use (`wallet_getPermissions`); null: the wallet does not report them */
+    chains: null as string[] | null,
+    /** Networks the user grants when asked; an error code to refuse instead */
+    grant: null as string[] | null,
+    grantError: null as number | null,
+    holdGrant: false,
+    releaseGrant: () => undefined as void,
+    requested: [] as unknown[],
     calls,
     count: (method: string) => calls.filter((m) => m === method).length,
     emit: (event: string, ...args: unknown[]) =>
@@ -31,15 +39,48 @@ function installWallet() {
   };
   const provider = {
     isMetaMask: true,
-    async request({ method }: { method: string }) {
+    async request({ method, params }: { method: string; params?: unknown[] }) {
       calls.push(method);
+      // Like MetaMask: the signer must be permitted on the site's current network (CAIP-25)
+      const networkRefused = () =>
+        wallet.chains !== null && !wallet.chains.includes('0x61')
+          ? Object.assign(new Error(`The requested account ${FIRST} has not been authorized`), {
+              code: 4100,
+            })
+          : null;
       if (method === 'eth_accounts') return wallet.permitted;
       if (method === 'eth_requestAccounts') {
         wallet.permitted = [wallet.choose];
         return wallet.permitted;
       }
       if (method === 'eth_chainId') return '0x61';
+      if (method === 'wallet_getPermissions') {
+        if (wallet.chains === null) return null;
+        return [
+          { parentCapability: 'eth_accounts', caveats: [] },
+          {
+            parentCapability: 'endowment:permitted-chains',
+            caveats: [{ type: 'restrictNetworkSwitching', value: wallet.chains }],
+          },
+        ];
+      }
+      if (method === 'wallet_requestPermissions') {
+        wallet.requested.push(params?.[0]);
+        if (wallet.holdGrant) await new Promise<void>((resolve) => (wallet.releaseGrant = resolve));
+        if (wallet.grantError) {
+          throw Object.assign(new Error('User rejected the request.'), { code: wallet.grantError });
+        }
+        if (wallet.grant) wallet.chains = wallet.grant;
+        return [];
+      }
+      if (method === 'eth_sendTransaction') {
+        const refused = networkRefused();
+        if (refused) throw refused;
+        return `0x${'ef'.repeat(32)}`;
+      }
       if (method === 'personal_sign') {
+        const refused = networkRefused();
+        if (refused) throw refused;
         if (wallet.signError) {
           throw Object.assign(new Error('provider error'), { code: wallet.signError });
         }
@@ -240,6 +281,100 @@ describe('wallet connection state (simulated)', () => {
     expect(wallet.count('personal_sign')).toBe(1);
     await act(async () => wallet.release());
     expect(api.logins).toEqual([]);
+  });
+
+  it('asks MetaMask once to allow BSC Testnet when the site lacks it, then signs', async () => {
+    mockMe(null);
+    const wallet = installWallet();
+    wallet.chains = ['0x1'];
+    wallet.grant = ['0x1', '0x61'];
+    const api = mockApi();
+    const { user } = renderApp('/login');
+
+    await user.click(await screen.findByRole('button', { name: SIGN_IN }));
+    await waitFor(() => expect(api.logins).toHaveLength(1));
+    expect(wallet.requested).toEqual([
+      {
+        eth_accounts: {},
+        'endowment:permitted-chains': {
+          caveats: [{ type: 'restrictNetworkSwitching', value: ['0x1', '0x61'] }],
+        },
+      },
+    ]);
+    expect(wallet.count('personal_sign')).toBe(1);
+
+    // Already permitted: no second permission prompt
+    await user.click(screen.getByRole('button', { name: SIGN_IN }));
+    await waitFor(() => expect(api.logins).toHaveLength(2));
+    expect(wallet.count('wallet_requestPermissions')).toBe(1);
+  });
+
+  it('does not sign when the network permission is refused, and does not retry by itself', async () => {
+    mockMe(null);
+    const wallet = installWallet();
+    wallet.chains = ['0x1'];
+    wallet.grantError = 4001;
+    const api = mockApi();
+    const { user } = renderApp('/login');
+
+    await user.click(await screen.findByRole('button', { name: SIGN_IN }));
+    expect(await screen.findByText('You cancelled the request in MetaMask.')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wallet.count('wallet_requestPermissions')).toBe(1);
+    expect(wallet.count('personal_sign')).toBe(0);
+    expect(api.logins).toEqual([]);
+    expect(screen.getByText(/wallet_requestPermissions: code 4001/)).toBeInTheDocument();
+  });
+
+  it('explains what to do when MetaMask still has not allowed the network', async () => {
+    mockMe(null);
+    const wallet = installWallet();
+    wallet.chains = ['0x1'];
+    const { user } = renderApp('/login');
+    mockApi();
+
+    await user.click(await screen.findByRole('button', { name: SIGN_IN }));
+    expect(
+      await screen.findByText(/has not allowed this site to use your account on BNB Smart Chain/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/permitted networks: 0x1; site network: 0x61/)).toBeInTheDocument();
+    expect(wallet.count('personal_sign')).toBe(0);
+  });
+
+  it('shows a sanitised technical detail for error 4100, without the address', async () => {
+    mockMe(null);
+    const wallet = installWallet();
+    wallet.signError = 4100;
+    mockApi();
+    const { user } = renderApp('/login');
+
+    await user.click(await screen.findByRole('button', { name: SIGN_IN }));
+    expect(await screen.findByText(/on this network/)).toBeInTheDocument();
+    expect(screen.getByText('personal_sign: code 4100, "provider error"')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(FIRST);
+  });
+
+  it('opens one network-permission prompt for overlapping transactions', async () => {
+    const wallet = installWallet();
+    wallet.chains = ['0x1'];
+    wallet.grant = ['0x1', '0x61'];
+    wallet.holdGrant = true;
+    const { result } = renderHook(() => useMetaMask());
+    await waitFor(() => expect(result.current.status).toBe('disconnected'));
+    await act(() => result.current.connect());
+
+    let first!: Promise<string>;
+    await act(async () => {
+      first = result.current.sendTx(FIRST, { to: SECOND, data: '0x' });
+      await waitFor(() => expect(wallet.count('wallet_requestPermissions')).toBe(1));
+      await expect(result.current.sendTx(FIRST, { to: SECOND, data: '0x' })).rejects.toMatchObject({
+        code: 'PENDING',
+      });
+      wallet.releaseGrant();
+      await expect(first).resolves.toMatch(/^0x/);
+    });
+    expect(wallet.count('wallet_requestPermissions')).toBe(1);
+    expect(wallet.count('eth_sendTransaction')).toBe(1);
   });
 
   it('never sends a transaction from an account without permission', async () => {
