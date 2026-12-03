@@ -23,6 +23,8 @@ export interface CertificateView {
   preview?: boolean;
   /** Sandbox institution: the document is labelled an unverified test record. */
   demo?: boolean;
+  /** Name of the test network the certificate is anchored on; null on a production network. */
+  testNetwork?: string | null;
 }
 
 const INK = '#1f2937';
@@ -42,6 +44,17 @@ const base = StyleSheet.create({
     textAlign: 'center',
     fontSize: 9,
     color: '#b91c1c',
+    fontFamily: 'Helvetica-Bold',
+    letterSpacing: 0.6,
+  },
+  networkBanner: {
+    position: 'absolute',
+    top: 10,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    fontSize: 8,
+    color: '#92400e',
     fontFamily: 'Helvetica-Bold',
     letterSpacing: 0.6,
   },
@@ -351,7 +364,13 @@ export function CertificateDocument({ view }: { view: CertificateView }) {
       subject={view.demo ? `${view.title} [DEMO - UNVERIFIED TEST RECORD]` : view.title}
       creator="CertiChain"
       producer="CertiChain"
-      keywords={`certichain ${view.code}${view.demo ? ' demo unverified-test-record' : ''}`}
+      keywords={[
+        `certichain ${view.code}`,
+        view.demo ? 'demo unverified-test-record' : null,
+        view.testNetwork ? 'test-network' : null,
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       <Page
         size={page ? [page.w, page.h] : 'A4'}
@@ -361,6 +380,11 @@ export function CertificateDocument({ view }: { view: CertificateView }) {
         {designed ? <DesignedLayout inputs={designed} /> : Layout ? <Layout view={view} /> : null}
         {view.preview && <Text style={base.previewBand}>PREVIEW · NOT VALID</Text>}
         {view.demo && !view.preview && <Text style={base.previewBand}>DEMO · TEST RECORD</Text>}
+        {view.testNetwork && (
+          <Text style={base.networkBanner}>
+            {`TEST NETWORK · ${view.testNetwork.toUpperCase()} · NOT A PRODUCTION CREDENTIAL`}
+          </Text>
+        )}
         {view.demo && (
           <Text style={base.demoBanner}>
             DEMO · UNVERIFIED TEST RECORD · NOT ISSUED BY A VERIFIED INSTITUTION

@@ -2,12 +2,14 @@ import {
   certificateDataHash,
   certIdHash,
   sha256Bytes,
+  testNetworkName,
   type TemplateLayout,
 } from '@certichain/shared';
+import { chainIdForTarget } from '../../blockchain/registries';
 import { env } from '../../config/env';
 import type { Db } from '../../db/prisma';
 import { Prisma } from '../../generated/prisma/client';
-import type { BlockchainJobType } from '../../generated/prisma/enums';
+import type { RegistryTarget, BlockchainJobType } from '../../generated/prisma/enums';
 import { toDateOnly } from '../../lib/dates';
 import { renderCertificatePdf } from '../../pdf/render';
 
@@ -28,6 +30,7 @@ export interface IssuingInstitution {
   logo: Uint8Array | null;
   logoMimeType: string | null;
   isDemo: boolean;
+  registryTarget: RegistryTarget;
 }
 
 export const issuingInstitutionSelect = {
@@ -37,6 +40,7 @@ export const issuingInstitutionSelect = {
   logoMimeType: true,
   isDemo: true,
   status: true,
+  registryTarget: true,
 } satisfies Prisma.InstitutionSelect;
 
 /** Fingerprint of the certificate's data (see packages/shared/src/hashing.ts for the spec). */
@@ -60,7 +64,8 @@ export async function renderDocument(
   template: { layout: TemplateLayout; config: unknown; design?: unknown },
   f: CertificateFields,
 ) {
-  const pdf = await renderCertificatePdf({ ...f, institution, template });
+  const testNetwork = testNetworkName(chainIdForTarget(institution.registryTarget));
+  const pdf = await renderCertificatePdf({ ...f, institution, template, testNetwork });
   return { pdf, fileHash: sha256Bytes(pdf) };
 }
 

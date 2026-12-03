@@ -28,6 +28,47 @@ export async function resetDb() {
   await ensureSystemTemplates(prisma);
 }
 
+/**
+ * Fixtures only: turns an existing institution into, or out of, a demo one. The database forbids
+ * this (identity guard), so the guard is switched off inside the same transaction.
+ */
+export async function reclassifyForTest(
+  id: string,
+  data: { isDemo: boolean; status?: InstitutionStatus },
+) {
+  await prisma.$transaction([
+    prisma.$executeRawUnsafe(
+      'ALTER TABLE institutions DISABLE TRIGGER institutions_identity_guard',
+    ),
+    prisma.institution.update({ where: { id }, data }),
+    prisma.$executeRawUnsafe('ALTER TABLE institutions ENABLE TRIGGER institutions_identity_guard'),
+  ]);
+}
+
+/** Marks every administrator of an institution as having proved their email address. */
+export async function verifyAdminEmail(institutionId: string) {
+  await prisma.user.updateMany({
+    where: { institutionId, role: 'INSTITUTION_ADMIN' },
+    data: { emailVerifiedAt: new Date() },
+  });
+}
+
+export const EVIDENCE = {
+  method: 'ACCREDITATION_REGISTER',
+  note: 'Found the institution in the national register and matched its domain.',
+  reference: 'REG-12345',
+} as const;
+
+/** What a platform admin sends to approve: the identity they reviewed and how they checked it. */
+export async function approvalBody(institutionId: string) {
+  const i = await prisma.institution.findUniqueOrThrow({ where: { id: institutionId } });
+  return {
+    status: 'APPROVED',
+    evidence: EVIDENCE,
+    reviewed: { name: i.name, contactEmail: i.contactEmail, website: i.website },
+  };
+}
+
 let passwordHash: Promise<string> | undefined;
 const defaultHash = () => (passwordHash ??= hashPassword(PASSWORD));
 
@@ -35,7 +76,7 @@ let counter = 0;
 const unique = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 export async function createInstitution(
-  overrides: { name?: string; status?: InstitutionStatus } = {},
+  overrides: { name?: string; status?: InstitutionStatus; isDemo?: boolean } = {},
 ) {
   const id = randomUUID();
   const name = overrides.name ?? `Institution ${unique()}`;
@@ -45,6 +86,7 @@ export async function createInstitution(
       name,
       slug: `inst-${unique()}`,
       contactEmail: `contact-${unique()}@example.com`,
+      isDemo: overrides.isDemo ?? false,
       status: overrides.status ?? 'APPROVED',
       approvedAt: overrides.status === 'APPROVED' || !overrides.status ? new Date() : null,
       onchainIssuerId: keccakUtf8(id),

@@ -136,6 +136,7 @@ describe('claiming certificates', () => {
     expect(summary).toMatchObject({ total: 1, active: 1, revoked: 0 });
     const mine = (await s.get(`/api/student/certificates/${c.id}`)).body;
     expect(mine).toMatchObject({ code: row.code, state: 'active', pdfReady: true });
+    expect(mine.testNetwork).toBe('Local Hardhat'); // anchored on (or bound for) a test chain
     expect(mine.institution).toMatchObject({ demo: false, verified: true });
     await prisma.institution.update({
       where: { id: t.instA.id },

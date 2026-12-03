@@ -52,3 +52,11 @@ packages/contracts/ignition/parameters/*.json
 
 # Production-role testnet wallets (private keys). Never commit.
 .production-wallets.local.json
+
+# Database backups hold personal data and password hashes. Never commit.
+*.dump
+*.backup
+*.pgdump
+*.7z
+backups/
+CertiChain-backups/

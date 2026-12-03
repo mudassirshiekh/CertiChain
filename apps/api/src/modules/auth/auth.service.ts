@@ -17,6 +17,7 @@ import type { InstitutionStatus } from '../../generated/prisma/enums';
 import { getDummyPasswordHash, hashPassword, verifyPassword } from '../../lib/security';
 import { slugify, withRandomSuffix } from '../../lib/slug';
 import { recordAudit } from '../audit/audit.service';
+import { assertNameNotReserved, assertNoVerifiedNamesake } from '../institutions/names';
 import { institutionSelect, userSelect } from '../selects';
 import {
   BLOCKED_INSTITUTION_STATUSES,
@@ -31,22 +32,6 @@ const invalidCredentials = () => unauthorized('Invalid email or password', 'INVA
 export async function assertEmailAvailable(email: string) {
   const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (existing) throw conflict('An account with this email already exists', 'EMAIL_IN_USE');
-}
-
-/** Demo institutions cannot take the name of a real one (ignoring case, spaces and punctuation). */
-async function assertNameNotReserved(name: string) {
-  const key = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT id FROM institutions
-    WHERE is_demo = false
-      AND regexp_replace(lower(name), '[^[:alnum:]]', '', 'g') = ${key}
-    LIMIT 1`;
-  if (rows.length > 0) {
-    throw conflict(
-      'This name is used by a verified institution. Choose a different name for the demo account.',
-      'DEMO_NAME_RESERVED',
-    );
-  }
 }
 
 async function uniqueSlug(name: string) {
@@ -85,8 +70,9 @@ export async function createInstitutionAccount(
 ) {
   await assertEmailAvailable(input.admin.email);
   const demo = env.DEMO_MODE_ENABLED;
-  // A sandbox institution must never pass as a verified one
-  if (demo) await assertNameNotReserved(input.institution.name);
+  // A sandbox institution must never pass as a verified one, and a verified name is taken once
+  if (demo) await assertNameNotReserved(prisma, input.institution.name);
+  else await assertNoVerifiedNamesake(prisma, input.institution.name);
   const slug = await uniqueSlug(input.institution.name);
   const institutionId = randomUUID();
 
@@ -363,10 +349,10 @@ export async function changePassword(input: ChangePasswordInput, req: Request) {
 }
 
 /** Recent sign-in required for sensitive sign-in method changes (step-up). */
-export function assertRecentAuthentication(req: Request) {
+export function assertRecentAuthentication(req: Request, purpose = 'to change how you sign in') {
   if (!isRecentlyAuthenticated(req.auth!)) {
     throw forbidden(
-      `For your security, sign in again (within the last ${env.RECENT_AUTH_MINUTES} minutes) to change how you sign in.`,
+      `For your security, sign in again (within the last ${env.RECENT_AUTH_MINUTES} minutes) ${purpose}.`,
       'RECENT_AUTH_REQUIRED',
     );
   }

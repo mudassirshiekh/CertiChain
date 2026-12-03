@@ -515,3 +515,15 @@ Live: https://certichain-three.vercel.app (Vercel), https://certichain-api-y36t.
 - Manual still: admin sign-in/out and two-tab sign-out, PDF upload and printed QR scan, real MetaMask and phones.
 - Deploy order: commit 1 = `apps/api` + `packages/shared` (Vercel rebuild of it ships the old web unchanged at runtime); deploy Render manually and check; then commit 2 = `apps/web` + docs. Rollback: Vercel promote previous deployment first, then Render rollback; no schema change either way.
 - Performance kept: initial JS brotli 136 KB, pages ready ~0.9 s even with a 30/60 s API delay, persistent 502 stops at 6 session calls. All JS 791 -> 815 KB brotli.
+
+## Non-demo onboarding: Phase 1 safeguards (3 Dec 2026): committed locally, not pushed or deployed
+
+Plan and as-built notes: [non-demo-onboarding-plan.md](non-demo-onboarding-plan.md) (section 11). Backup and restore drill: [database-backup.md](database-backup.md).
+
+- Done: verified-identity lock and admin-only change, name protections, approval evidence, suspended-issuer hold (server and wallet signing), database guard migration, test-network labels, logo audit history, `db:verify-restore`.
+- Tests: API 468/468, web 348/348, contracts 76/76; E2E on a production build: 133 existing passed, new `onboarding.e2e.ts` 5/5. Typecheck, lint and build pass. `format:check` fails only on 3 generated ignition files that were already unformatted.
+- Migration rehearsed on a restored copy of the dev database (11 certificates verified before and after). Not applied to the dev or hosted database.
+- Fixtures that flipped `is_demo` now use `reclassifyForTest` (test/helpers.ts).
+- Urgent, owner action: the free live database has no backups and expires 1 Jan 2027.
+- Live database backup taken, restored on PostgreSQL 18.7, verified and encrypted (3 Dec).
+- Next: release by [phase1-deployment.md](phase1-deployment.md), each hosted step on approval. Phase 2 not started.

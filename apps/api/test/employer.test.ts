@@ -10,6 +10,7 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 /** Employer verification portal API: statuses, demo handling, privacy, limits, honesty about failures. */
@@ -132,9 +133,10 @@ describe('results', () => {
 
   it('never calls a sandbox (Demo) credential valid, and links only published profiles', async () => {
     const { row } = await anchored();
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     await prisma.institution.update({
       where: { id: t.instA.id },
-      data: { isDemo: true, publicProfileEnabled: true },
+      data: { publicProfileEnabled: true },
     });
     const { results } = (await verify([{ code: row.code }])).body;
     expect(results[0].status).toBe('DEMO');

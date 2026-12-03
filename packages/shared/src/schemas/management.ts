@@ -30,16 +30,58 @@ export const institutionListQuerySchema = paginationSchema.extend({
   search: searchSchema,
 });
 
+/** How a platform admin confirmed, outside CertiChain, who the institution is. */
+export const VERIFICATION_METHODS = [
+  'OFFICIAL_DOMAIN_EMAIL',
+  'ACCREDITATION_REGISTER',
+  'REGISTRATION_DOCUMENT',
+  'PHONE_CALLBACK',
+  'OTHER',
+] as const;
+export type VerificationMethod = (typeof VERIFICATION_METHODS)[number];
+
+/** Kept in the platform-only audit trail; never shown to the institution or the public. */
+export const verificationEvidenceSchema = z.object({
+  method: z.enum(VERIFICATION_METHODS),
+  note: z.string().trim().min(20, 'Describe what you checked (at least 20 characters)').max(1000),
+  reference: z.string().trim().max(300).optional(),
+});
+export type VerificationEvidence = z.infer<typeof verificationEvidenceSchema>;
+
 export const updateInstitutionStatusSchema = z
   .object({
     status: z.enum(['APPROVED', 'SUSPENDED', 'REJECTED']),
     reason: z.string().trim().max(500).optional(),
+    /** Required when approving a non-demo institution */
+    evidence: verificationEvidenceSchema.optional(),
+    /** The details the admin reviewed: approval is refused if they have changed since */
+    reviewed: z
+      .object({
+        name: z.string(),
+        contactEmail: z.string(),
+        website: z.string().nullable(),
+      })
+      .optional(),
   })
   .refine((v) => v.status === 'APPROVED' || (v.reason && v.reason.length >= 3), {
     path: ['reason'],
     message: 'A reason is required when suspending or rejecting',
   });
 export type UpdateInstitutionStatusInput = z.infer<typeof updateInstitutionStatusSchema>;
+
+/** A platform admin's reviewed change to a verified institution's identity. */
+export const verifiedIdentityChangeSchema = z
+  .object({
+    name: institutionNameSchema.optional(),
+    contactEmail: emailSchema.optional(),
+    website: z.union([websiteSchema, z.null()]).optional(),
+    evidence: verificationEvidenceSchema,
+  })
+  .refine(
+    (v) => v.name !== undefined || v.contactEmail !== undefined || v.website !== undefined,
+    'Provide at least one field to change',
+  );
+export type VerifiedIdentityChangeInput = z.infer<typeof verifiedIdentityChangeSchema>;
 
 // ── Users & invitations ──
 export const userListQuerySchema = paginationSchema.extend({

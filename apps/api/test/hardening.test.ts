@@ -11,6 +11,7 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 /**
@@ -167,7 +168,7 @@ describe('demo isolation', () => {
   it("refuses to prepare a demo institution's transaction on a chain that is not a test chain", async () => {
     const wallet = await setup();
     const { job } = await issue();
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     flags.DEMO_MODE_ENABLED = true;
     DEMO_CHAIN_IDS.splice(DEMO_CHAIN_IDS.indexOf(31337), 1); // pretend this chain is a production one
     const res = await prepare(issuerA, job.id, wallet);

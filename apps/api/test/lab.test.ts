@@ -8,9 +8,9 @@ import {
   issueCertificate,
   loginAs,
   makeApp,
-  prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 /** The public Blockchain Lab reads only real demo certificates, and only in Demo Mode. */
@@ -43,7 +43,7 @@ describe('blockchain lab examples', () => {
   it('lists only anchored certificates of Demo institutions, newest first, with no personal data', async () => {
     const demo = await anchored(t.adminA.email);
     const real = await anchored(t.adminB.email);
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     cfg.DEMO_MODE_ENABLED = true;
 
     const res = await examples();
@@ -62,7 +62,7 @@ describe('blockchain lab examples', () => {
 
   it('is empty when Demo Mode is off, so production never advertises certificates', async () => {
     await anchored(t.adminA.email);
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     cfg.DEMO_MODE_ENABLED = false;
     expect((await examples()).body).toEqual({ data: [] });
   });

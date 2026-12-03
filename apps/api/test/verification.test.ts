@@ -20,6 +20,7 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 const app = makeApp();
@@ -134,7 +135,8 @@ describe('GET /api/public/verify/certificates/:code', () => {
       [{ status: 'APPROVED', isDemo: true }, 'DEMO'],
       [{ isDemo: false }, 'VERIFIED'],
     ] as const) {
-      await prisma.institution.update({ where: { id: t.instA.id }, data });
+      if ('isDemo' in data) await reclassifyForTest(t.instA.id, data);
+      else await prisma.institution.update({ where: { id: t.instA.id }, data });
       const res = await byCode(c.code);
       expect(res.body.certificate.institutionStanding, standing).toBe(standing);
     }

@@ -13,6 +13,7 @@
     "pretest": "prisma generate",
     "test": "vitest run",
     "chain:drift": "node --import tsx src/scripts/chain-drift.ts",
+    "db:verify-restore": "node --import tsx src/scripts/verify-restore.ts",
     "chain:backfill-fees": "node --import tsx src/scripts/backfill-fees.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

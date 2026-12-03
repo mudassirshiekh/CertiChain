@@ -11,6 +11,7 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 /** Public institution profile: opt-in, privacy allowlist, accurate statistics, scoped search. */
@@ -164,12 +165,9 @@ describe('statistics and standing', () => {
     await publish(a);
     const standing = async () => (await pub(`/${t.instA.slug}`)).body;
     expect((await standing()).standing).toBe('VERIFIED');
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     expect(await standing()).toMatchObject({ standing: 'DEMO', demo: true });
-    await prisma.institution.update({
-      where: { id: t.instA.id },
-      data: { isDemo: false, status: 'SUSPENDED' },
-    });
+    await reclassifyForTest(t.instA.id, { isDemo: false, status: 'SUSPENDED' });
     expect((await standing()).standing).toBe('SUSPENDED');
     await prisma.institution.update({
       where: { id: t.instA.id },

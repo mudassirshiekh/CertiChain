@@ -3,6 +3,7 @@ import {
   WALLET_PERMISSION_REVOKE,
   explorerAddressUrl,
   getChain,
+  sha256Bytes,
   type PublicInstitutionLookup,
   type PublicInstitutionProfile,
   type PublicInstitutionStanding,
@@ -10,7 +11,7 @@ import {
 } from '@certichain/shared';
 import type { Request } from 'express';
 import { getRegistryContext } from '../../blockchain/registries';
-import { prisma } from '../../db/prisma';
+import { prisma, type Db } from '../../db/prisma';
 import { badRequest, notFound } from '../../lib/errors';
 import { recordAudit } from '../audit/audit.service';
 
@@ -199,6 +200,12 @@ function sniffImage(buf: Buffer): 'image/png' | 'image/jpeg' | null {
   return null;
 }
 
+/** The audit trail names each logo by its fingerprint, so a replaced one can be identified. */
+async function logoFingerprint(db: Db, id: string) {
+  const row = await db.institution.findUniqueOrThrow({ where: { id }, select: { logo: true } });
+  return row.logo ? sha256Bytes(Buffer.from(row.logo)) : null;
+}
+
 export async function setOwnLogo(body: unknown, req: Request) {
   const auth = req.auth!;
   const id = auth.user.institutionId!;
@@ -209,6 +216,7 @@ export async function setOwnLogo(body: unknown, req: Request) {
   const mime = sniffImage(body); // the file's own bytes decide, never the client's header
   if (!mime) throw badRequest('The logo must be a PNG or JPEG image');
   await prisma.$transaction(async (tx) => {
+    const previousLogoSha256 = await logoFingerprint(tx, id);
     await tx.institution.update({
       where: { id },
       data: { logo: new Uint8Array(body), logoMimeType: mime },
@@ -219,7 +227,7 @@ export async function setOwnLogo(body: unknown, req: Request) {
       institutionId: id,
       entityType: 'institution',
       entityId: id,
-      metadata: { changedFields: ['logo'] },
+      metadata: { changedFields: ['logo'], previousLogoSha256, logoSha256: sha256Bytes(body) },
       req,
     });
   });
@@ -230,6 +238,7 @@ export async function removeOwnLogo(req: Request) {
   const auth = req.auth!;
   const id = auth.user.institutionId!;
   await prisma.$transaction(async (tx) => {
+    const previousLogoSha256 = await logoFingerprint(tx, id);
     await tx.institution.update({ where: { id }, data: { logo: null, logoMimeType: null } });
     await recordAudit(tx, {
       action: 'INSTITUTION_UPDATED',
@@ -237,7 +246,7 @@ export async function removeOwnLogo(req: Request) {
       institutionId: id,
       entityType: 'institution',
       entityId: id,
-      metadata: { changedFields: ['logo'] },
+      metadata: { changedFields: ['logo'], previousLogoSha256, logoSha256: null },
       req,
     });
   });

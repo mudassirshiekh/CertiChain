@@ -8,6 +8,8 @@ import { processNextBlockchainJob } from '../src/worker/anchoring';
 import { TEST_CHAIN } from './chain';
 import {
   agent,
+  approvalBody,
+  verifyAdminEmail,
   certificateInput,
   chainClient,
   createInstitution,
@@ -637,5 +639,48 @@ describe('sandbox (demo) wallet authorisation', () => {
     ).toBe(false);
     void createInstitution;
     void createUser;
+  });
+});
+
+describe('suspension while a wallet transaction is in flight', () => {
+  it('does not complete issuance until the institution is reinstated', async () => {
+    const { issuerWallet } = await setup();
+    const { cert, job } = await issue();
+    const prep = await prepare(issuerA, job.id, issuerWallet);
+    expect(prep.status, prep.text).toBe(200);
+
+    await provider.send('evm_setAutomine', [false]);
+    try {
+      const sent = await issuerWallet.sendTransaction({ to: prep.body.to, data: prep.body.data });
+      await submit(issuerA, job.id, sent.hash.toLowerCase());
+      await platform
+        .patch(`/api/admin/institutions/${t.instA.id}/status`)
+        .send({ status: 'SUSPENDED', reason: 'Compliance review' })
+        .expect(200);
+      await provider.send('evm_mine', []);
+      await sent.wait();
+    } finally {
+      await provider.send('evm_setAutomine', [true]);
+    }
+
+    const status = async () => ({
+      job: await jobFor(cert.id),
+      certificate: await prisma.certificate.findUniqueOrThrow({ where: { id: cert.id } }),
+    });
+    await reconcileWalletJobs(false);
+    const held = await status();
+    expect(held.certificate.status).toBe('PENDING');
+    expect(held.job.status).toBe('SUBMITTED');
+    expect(held.job.lastError).toContain('Held');
+
+    await verifyAdminEmail(t.instA.id);
+    await platform
+      .patch(`/api/admin/institutions/${t.instA.id}/status`)
+      .send(await approvalBody(t.instA.id))
+      .expect(200);
+    await reconcileWalletJobs(false);
+    const done = await status();
+    expect(done.certificate.status).toBe('ISSUED');
+    expect(done.job.status).toBe('CONFIRMED');
   });
 });

@@ -8,6 +8,8 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  approvalBody,
+  verifyAdminEmail,
 } from './helpers';
 
 const app = makeApp();
@@ -32,7 +34,9 @@ describe('own institution', () => {
     expect((await request(app).get('/api/institution')).status).toBe(401);
   });
 
-  it('admins can update details; changes are audited', async () => {
+  it('admins can update details before review; changes are audited', async () => {
+    // Once reviewed, these fields are locked (see onboarding-safeguards.test.ts)
+    await prisma.institution.update({ where: { id: t.instA.id }, data: { status: 'PENDING' } });
     const a = await loginAs(app, t.adminA.email);
     const res = await a
       .patch('/api/institution')
@@ -113,10 +117,12 @@ describe('platform admin: institutions', () => {
 
   it('approves a pending institution', async () => {
     const pending = await createInstitution({ status: 'PENDING' });
+    await createUser({ role: 'INSTITUTION_ADMIN', institutionId: pending.id });
+    await verifyAdminEmail(pending.id);
     const p = await loginAs(app, t.platformAdmin.email);
     const res = await p
       .patch(`/api/admin/institutions/${pending.id}/status`)
-      .send({ status: 'APPROVED' });
+      .send(await approvalBody(pending.id));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('APPROVED');
     expect(res.body.approvedAt).not.toBeNull();
@@ -144,9 +150,10 @@ describe('platform admin: institutions', () => {
       .send({ email: t.issuerA.email, password: 'correct-horse-battery' });
     expect(blocked.body.error.code).toBe('INSTITUTION_SUSPENDED');
 
+    await verifyAdminEmail(t.instA.id);
     const restored = await p
       .patch(`/api/admin/institutions/${t.instA.id}/status`)
-      .send({ status: 'APPROVED' });
+      .send(await approvalBody(t.instA.id));
     expect(restored.body.statusReason).toBeNull();
     await loginAs(app, t.issuerA.email);
   });

@@ -39,6 +39,8 @@ export interface RenderInput {
   };
   template: { layout: TemplateLayout; config: unknown; design?: unknown };
   preview?: boolean;
+  /** Set when the certificate is anchored on a test network. */
+  testNetwork?: string | null;
 }
 
 function logoSource(inst: RenderInput['institution']): CertificateView['institutionLogo'] {
@@ -105,6 +107,7 @@ export async function renderCertificatePdf(input: RenderInput): Promise<Buffer> 
     config,
     preview: input.preview,
     demo: input.institution.isDemo === true,
+    testNetwork: input.testNetwork ?? null,
     designed: custom && {
       ...custom,
       institutionLogo: logoSource(input.institution),

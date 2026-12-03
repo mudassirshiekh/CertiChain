@@ -5,11 +5,16 @@ import { prisma } from '../db/prisma';
 import type { BlockchainJob, Certificate } from '../generated/prisma/client';
 import { recordAudit } from '../modules/audit/audit.service';
 import { refreshBatchStatus } from '../modules/batches/batches.service';
+import { HELD_ISSUANCE_MESSAGE, isIssuanceHeld } from '../modules/institutions/holds';
 import { certIdHash } from '../modules/certificates/issuance';
 
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_MAX_MS = 30 * 60_000;
 const PENDING_TX_RECHECK_MS = 15_000;
+const HELD_RECHECK_MS = 60_000;
+
+/** The institution lost its right to issue between claiming a job and sending it. */
+class IssuerHeldError extends Error {}
 
 type Outcome = 'DONE' | 'PENDING_TX';
 
@@ -164,6 +169,8 @@ async function runIssue(client: ChainClient, job: BlockchainJob): Promise<Outcom
 
   let sent: TxInfo | null = null;
   if (toSend.length) {
+    // Checked again at the last moment: nothing new is ever sent for a suspended institution
+    if (await isIssuanceHeld(toSend.map((t) => t.cert.institutionId))) throw new IssuerHeldError();
     sent = await sendAndConfirm(client, job, () =>
       toSend.length === 1
         ? client.issue(toSend[0]!.item)
@@ -339,8 +346,14 @@ export async function processNextBlockchainJob(
     UPDATE blockchain_jobs
     SET status = 'SUBMITTED', locked_at = ${now}, attempts = attempts + 1, updated_at = ${now}
     WHERE id = (
-      SELECT id FROM blockchain_jobs
+      SELECT id FROM blockchain_jobs AS j
       WHERE status = 'QUEUED' AND signing_mode = 'CUSTODIAL' AND run_after <= ${now}
+        -- Issuance waits, unclaimed, while its institution may not issue. Revocations always run,
+        -- and a job that already broadcast is picked up so that the chain's outcome is recorded.
+        AND (type = 'REVOKE' OR tx_hash IS NOT NULL OR NOT EXISTS (
+          SELECT 1 FROM certificates c JOIN institutions i ON i.id = c.institution_id
+          WHERE c.id = ANY(j.certificate_ids) AND (i.status <> 'APPROVED' OR i.onchain_suspended)
+        ))
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
@@ -371,6 +384,19 @@ export async function processNextBlockchainJob(
       });
     }
   } catch (err) {
+    if (err instanceof IssuerHeldError) {
+      await prisma.blockchainJob.update({
+        where: { id: job.id },
+        data: {
+          status: 'QUEUED',
+          attempts: { decrement: 1 }, // waiting for reinstatement is not a failure
+          lockedAt: null,
+          lastError: HELD_ISSUANCE_MESSAGE,
+          runAfter: new Date(Date.now() + HELD_RECHECK_MS),
+        },
+      });
+      return true;
+    }
     await handleFailure(
       err instanceof DemoChainError || err instanceof RegistryRoutingError
         ? { ...job, attempts: job.maxAttempts }

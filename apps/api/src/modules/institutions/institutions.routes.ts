@@ -9,6 +9,7 @@ import {
   walletPermissionListQuerySchema,
   updateInstitutionSchema,
   updateInstitutionStatusSchema,
+  verifiedIdentityChangeSchema,
 } from '@certichain/shared';
 import express, { Router } from 'express';
 import { requireRole, tenantId } from '../../middleware/auth';
@@ -16,6 +17,7 @@ import { parse } from '../../lib/http';
 import { logger } from '../../lib/logger';
 import {
   changeInstitutionStatus,
+  changeVerifiedIdentity,
   getInstitution,
   getInstitutionForAdmin,
   listInstitutions,
@@ -121,6 +123,11 @@ export function createAdminRouter() {
   router.get('/institutions/:id', async (req, res) => {
     const { id } = parse(idParamSchema, req.params);
     res.json(await getInstitutionForAdmin(id));
+  });
+
+  router.patch('/institutions/:id/identity', async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    res.json(await changeVerifiedIdentity(id, parse(verifiedIdentityChangeSchema, req.body), req));
   });
 
   router.patch('/institutions/:id/status', async (req, res) => {

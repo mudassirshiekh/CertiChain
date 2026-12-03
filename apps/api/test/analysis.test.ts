@@ -10,6 +10,7 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 /** Certificate Security Analysis and suspicious reports, against the real local chain and registry. */
@@ -130,7 +131,7 @@ describe('certificate security analysis', () => {
     expect(expired.verdict).toBe('EXPIRED');
     expect(statusOf(expired, 'expiry')).toBe('WARNING');
 
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     const demo = (await analyse({ code: second.code })).body;
     expect(demo.demo).toBe(true);
     expect(statusOf(demo, 'issuer')).toBe('WARNING');

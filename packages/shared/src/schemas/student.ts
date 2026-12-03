@@ -62,6 +62,8 @@ export interface StudentCertificate {
     verified: boolean;
     profileSlug: string | null;
   };
+  /** Name of the test network the certificate is anchored on; null on a production network. */
+  testNetwork?: string | null;
   verifyUrl: string;
   pdfReady: boolean;
   anchored: boolean;

@@ -73,3 +73,10 @@ export function explorerAddressUrl(chainId: number | null, address: string | nul
   const base = getChain(chainId)?.explorerUrl;
   return base && address && isAddress(address) ? `${base}/address/${address}` : null;
 }
+
+/** The chain's name when it is a test network (its records are not production credentials). */
+export function testNetworkName(chainId: number | null | undefined): string | null {
+  if (chainId === null || chainId === undefined) return null;
+  const chain = CHAINS[chainId];
+  return chain?.testnet ? chain.name : null;
+}

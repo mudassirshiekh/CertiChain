@@ -4,7 +4,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { env } from '../src/config/env';
 import { getRegistryReader } from '../src/blockchain/registry-reader';
 import { TEST_CHAIN } from './chain';
-import { agent, createUser, loginAs, makeApp, prisma, resetDb, seedTenants } from './helpers';
+import {
+  agent,
+  createUser,
+  loginAs,
+  makeApp,
+  prisma,
+  resetDb,
+  seedTenants,
+  approvalBody,
+  verifyAdminEmail,
+} from './helpers';
 
 /**
  * W4: on-chain authorisation of institution wallets. The platform admin signs real transactions on
@@ -488,9 +498,10 @@ describe('institution suspension sync', () => {
     );
 
     // Reinstating is a new task, confirmed the same way
+    await verifyAdminEmail(t.instA.id);
     await platform
       .patch(`/api/admin/institutions/${t.instA.id}/status`)
-      .send({ status: 'APPROVED' })
+      .send(await approvalBody(t.instA.id))
       .expect(200);
     const back = await platform.post(`/api/admin/institutions/${t.instA.id}/suspension/prepare`);
     const backHash = await send(manager, back.body);

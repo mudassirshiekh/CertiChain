@@ -1,3 +1,4 @@
+import { testNetworkName } from '@certichain/shared';
 import type {
   StudentCertificate,
   StudentCertificateQuery,
@@ -5,6 +6,7 @@ import type {
   StudentSummary,
 } from '@certichain/shared';
 import type { Request } from 'express';
+import { chainIdForTarget } from '../../blockchain/registries';
 import { prisma } from '../../db/prisma';
 import type { Prisma } from '../../generated/prisma/client';
 import { toDateOnly, todayDate } from '../../lib/dates';
@@ -33,6 +35,7 @@ const select = {
   status: true,
   fileHash: true,
   anchoredAt: true,
+  chainId: true,
   revokedAt: true,
   institution: {
     select: {
@@ -43,6 +46,7 @@ const select = {
       onchainSuspended: true,
       slug: true,
       publicProfileEnabled: true,
+      registryTarget: true,
     },
   },
 } satisfies Prisma.CertificateSelect;
@@ -74,6 +78,7 @@ function present(row: Row): StudentCertificate {
       verified: standingOf(row.institution) === 'VERIFIED',
       profileSlug: row.institution.publicProfileEnabled ? row.institution.slug : null,
     },
+    testNetwork: testNetworkName(row.chainId ?? chainIdForTarget(row.institution.registryTarget)),
     verifyUrl: verifyUrl(row.code),
     pdfReady: row.fileHash !== null,
     anchored: row.anchoredAt !== null,

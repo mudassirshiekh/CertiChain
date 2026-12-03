@@ -185,6 +185,19 @@ describe('routing: every institution is bound to one registry', () => {
     await expect(
       prisma.institution.update({ where: { id: t.instA.id }, data: { registryTarget: 'SANDBOX' } }),
     ).rejects.toThrow();
+    // Not at creation either (the identity guard only covers changes)
+    await expect(
+      prisma.institution.create({
+        data: {
+          id: '00000000-0000-4000-8000-000000000555',
+          name: 'Plain Sandbox Attempt',
+          slug: 'plain-sandbox-attempt',
+          contactEmail: 'plain@example.com',
+          onchainIssuerId: `0x${'9'.repeat(64)}`,
+          registryTarget: 'SANDBOX',
+        },
+      }),
+    ).rejects.toThrow();
   });
 
   it('keeps existing demo institutions on the registry they already use', async () => {

@@ -22,6 +22,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors';
 import { markAnchored, sanitizeError } from '../../worker/anchoring';
 import { recordAudit } from '../audit/audit.service';
 import { refreshBatchStatus } from '../batches/batches.service';
+import { HELD_ISSUANCE_MESSAGE, isIssuanceHeld } from '../institutions/holds';
 import { allowedPermissions } from '../wallet/permissions.service';
 import { hashItems, signIssueAuthorization, type AttestedItem } from './attestation';
 
@@ -674,6 +675,15 @@ export async function verifyWalletJob(jobId: string): Promise<VerifyOutcome> {
     };
 
     if (job.type !== 'REVOKE') {
+      // A signature prepared before a suspension cannot complete issuance: the job stays submitted,
+      // the certificate stays pending, and it is applied only if the institution is reinstated
+      if (await isIssuanceHeld([institutionId])) {
+        await prisma.blockchainJob.update({
+          where: { id: job.id },
+          data: { lastError: HELD_ISSUANCE_MESSAGE },
+        });
+        return 'PENDING';
+      }
       return confirmIssue(job, reader, signer, call, events, info);
     }
 

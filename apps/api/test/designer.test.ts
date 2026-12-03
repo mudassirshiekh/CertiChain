@@ -13,7 +13,15 @@ import { renderCertificatePdf } from '../src/pdf/render';
 import { generatePendingDocuments } from '../src/worker/documents';
 import { renderSource } from '../src/modules/templates/templates.service';
 import type { agent } from './helpers';
-import { issueCertificate, loginAs, makeApp, prisma, resetDb, seedTenants } from './helpers';
+import {
+  issueCertificate,
+  loginAs,
+  makeApp,
+  prisma,
+  resetDb,
+  seedTenants,
+  reclassifyForTest,
+} from './helpers';
 
 /** Certificate designer: starters, validation, assets, permissions, PDFs, snapshots, Demo labels. */
 const app = makeApp();
@@ -952,7 +960,7 @@ describe('built-in default templates', () => {
       expect(txt, s.name).toContain(row.code);
       expect(txt, s.name).toContain('Grace Hopper');
     }
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     for (const s of SYSTEM_TEMPLATES) {
       const pdf = await renderStarter(s.design as unknown as CertificateDesign, LONG, true);
       expect(pdf.toString('latin1'), s.name).toContain('DEMO - UNVERIFIED TEST RECORD');

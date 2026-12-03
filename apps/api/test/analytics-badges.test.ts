@@ -11,6 +11,7 @@ import {
   prisma,
   resetDb,
   seedTenants,
+  reclassifyForTest,
 } from './helpers';
 
 /** W18: analytics aggregation/privacy and off-chain skill badges, against the real database and chain. */
@@ -510,7 +511,7 @@ describe('skill badges', () => {
     ).toBe(409);
 
     // Demo institutions: promotion refused
-    await prisma.institution.update({ where: { id: t.instA.id }, data: { isDemo: true } });
+    await reclassifyForTest(t.instA.id, { isDemo: true });
     const b2 = await prisma.badgeDefinition.create({
       data: { ...badgeBody('Demo skill'), institutionId: t.instA.id, createdById: t.adminA.id },
     });
