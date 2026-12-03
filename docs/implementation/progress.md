@@ -516,7 +516,7 @@ Live: https://certichain-three.vercel.app (Vercel), https://certichain-api-y36t.
 - Deploy order: commit 1 = `apps/api` + `packages/shared` (Vercel rebuild of it ships the old web unchanged at runtime); deploy Render manually and check; then commit 2 = `apps/web` + docs. Rollback: Vercel promote previous deployment first, then Render rollback; no schema change either way.
 - Performance kept: initial JS brotli 136 KB, pages ready ~0.9 s even with a 30/60 s API delay, persistent 502 stops at 6 session calls. All JS 791 -> 815 KB brotli.
 
-## Non-demo onboarding: Phase 1 safeguards (3 Dec 2026): committed locally, not pushed or deployed
+## Non-demo onboarding: Phase 1 safeguards (3 Dec 2026): released
 
 Plan and as-built notes: [non-demo-onboarding-plan.md](non-demo-onboarding-plan.md) (section 11). Backup and restore drill: [database-backup.md](database-backup.md).
 
@@ -526,4 +526,7 @@ Plan and as-built notes: [non-demo-onboarding-plan.md](non-demo-onboarding-plan.
 - Fixtures that flipped `is_demo` now use `reclassifyForTest` (test/helpers.ts).
 - Urgent, owner action: the free live database has no backups and expires 1 Jan 2027.
 - Live database backup taken, restored on PostgreSQL 18.7, verified and encrypted (3 Dec).
-- Next: release by [phase1-deployment.md](phase1-deployment.md), each hosted step on approval. Phase 2 not started.
+- Released by [phase1-deployment.md](phase1-deployment.md). Phase 2 not started.
+- **Phase 1 released (3 Dec).** Stage A: `30e858b` Live on Render; read-only hosted DB check passed (migration recorded and matching the repo, both triggers enabled, functions match, certificate/PDF/institution checksums equal the backup, 20 migrations). Temporary DB IP access removed.
+- Stage B: `d9164ea` pushed to `main`, Vercel build succeeded. Live API and browser checks passed (sample and QR link at 1366/390 px with demo and test-network notices, proof, analysis, employer result, public pages); sample record, proof and timeline unchanged; no registry events since the backup. No env, contract, demo-mode or plan change; no transaction.
+- Not checked live: signed-in screens, and the test-network label on a newly issued PDF (needs a testnet transaction).
