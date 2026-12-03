@@ -5,6 +5,7 @@ import { DetailItem } from '@/components/page';
 import type { ChainSettings, OnchainRecord } from '@/lib/chain';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { TestNetworkNotice } from './TestNetworkNotice';
 import { authenticityText, type Classification, type ServerEvidence, type Verdict } from './trust';
 
 type Tone = 'valid' | 'warning' | 'revoked' | 'invalid' | 'unknown';
@@ -229,6 +230,7 @@ export function RecordVerdict({
       }
     >
       {text}
+      <TestNetworkNotice chainId={settings.chainId} className="mt-3" />
       <TrustRows
         integrity={
           file

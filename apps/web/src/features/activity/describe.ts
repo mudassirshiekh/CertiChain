@@ -11,6 +11,8 @@ const LABELS: Record<string, string> = {
   INSTITUTION_REGISTERED: 'Registered the institution',
   INSTITUTION_UPDATED: 'Updated institution details',
   INSTITUTION_STATUS_CHANGED: 'Changed institution status',
+  INSTITUTION_VERIFICATION_RECORDED: 'Recorded institution verification evidence',
+  INSTITUTION_IDENTITY_CHANGED: 'Changed verified institution details',
   USER_INVITED: 'Invited a team member',
   USER_UPDATED: 'Updated a team member',
   INVITATION_ACCEPTED: 'Accepted an invitation',
@@ -81,6 +83,18 @@ export function describeAudit(log: AuditLog): string | null {
     case 'INSTITUTION_STATUS_CHANGED':
       return s('to')
         ? `${s('from')?.toLowerCase()} → ${s('to')?.toLowerCase()}${s('reason') ? ` · ${s('reason')}` : ''}`
+        : null;
+    case 'INSTITUTION_VERIFICATION_RECORDED':
+      return (
+        [s('method')?.toLowerCase().replace(/_/g, ' '), s('reference'), s('note')]
+          .filter(Boolean)
+          .join(' · ') || null
+      );
+    case 'INSTITUTION_IDENTITY_CHANGED':
+      return Array.isArray(m.changes)
+        ? (m.changes as { field: string; to: string | null }[])
+            .map((c) => `${c.field} → ${c.to ?? 'none'}`)
+            .join(', ')
         : null;
     case 'AUTH_LOGIN_FAILED':
       return s('reason') === 'UNKNOWN_EMAIL'

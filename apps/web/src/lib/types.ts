@@ -58,6 +58,8 @@ export interface Institution {
 
 export interface AdminInstitution extends Institution {
   _count: { users: number; certificates: number };
+  /** The active administrator reviewed at approval (one with a verified email, if any) */
+  administrator: { name: string; email: string; emailVerified: boolean } | null;
 }
 
 export interface Me {

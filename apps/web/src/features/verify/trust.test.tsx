@@ -88,6 +88,8 @@ describe.each(ENTRIES)('verification by %s', (entry) => {
     expect(screen.getByText('Cryptographic integrity')).toBeInTheDocument();
     expect(screen.getByText('Institutional authenticity')).toBeInTheDocument();
     expect(screen.queryByText(/Demo/)).not.toBeInTheDocument();
+    // The test registry is on a test chain, and the page says so
+    expect(screen.getByRole('note')).toHaveTextContent('Test network: Local Hardhat.');
   });
 
   it('never shows a demo certificate as genuine', async () => {

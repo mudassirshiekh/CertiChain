@@ -13,6 +13,8 @@ export interface Shareable {
   expiryDate: string | null;
   state: ShareState;
   demo: boolean;
+  /** Name of the test network the certificate is anchored on, if it is on one. */
+  testNetwork?: string | null;
   /** True only when the issuer is positively known to be approved, not suspended and not a sandbox. */
   institutionVerified: boolean;
   /** The canonical public verification link, as built by the server from APP_URL. */
@@ -119,7 +121,8 @@ export function shareText(s: Shareable, o: ShareOptions): string {
     o.voice === 'student'
       ? `I earned “${s.title}”${grade} from ${s.institutionName}.`
       : `“${s.title}” was issued by ${s.institutionName}${grade}.`;
-  return `${lead}${who} Verify it on the blockchain: ${s.verifyUrl}`;
+  const network = s.testNetwork ? ` (Recorded on a test network: ${s.testNetwork}.)` : '';
+  return `${lead}${who}${network} Verify it on the blockchain: ${s.verifyUrl}`;
 }
 
 const ymd = (d: string) => {

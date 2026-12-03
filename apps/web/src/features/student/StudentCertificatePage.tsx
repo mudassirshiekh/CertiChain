@@ -145,6 +145,7 @@ export function StudentCertificatePage() {
           state: c.state,
           demo: c.institution.demo,
           institutionVerified: c.institution.verified === true,
+          testNetwork: c.testNetwork,
           verifyUrl: c.verifyUrl,
           recipientName: c.recipientName,
           grade: c.grade,

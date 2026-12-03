@@ -25,6 +25,7 @@ import { LifecycleTimeline } from '@/features/proof/LifecycleTimeline';
 import { ProofExplorer } from '@/features/proof/ProofExplorer';
 import { useSlow } from '@/lib/availability';
 import { classify, authenticityText, useServerEvidence, type ServerEvidence } from './trust';
+import { TestNetworkNotice } from './TestNetworkNotice';
 import { RecordVerdict, ResultCard, SandboxNotice, TrustRows } from './VerdictCard';
 
 /** The full blockchain evidence (transactions, events, fees) is read only when asked for. */
@@ -66,6 +67,7 @@ function CodeResult({ code, registries }: { code: string; registries: ChainSetti
       >
         This certificate is recorded on a different blockchain registry than the ones this page is
         connected to, so it cannot be checked here. It is not being treated as valid or invalid.
+        <TestNetworkNotice chainId={answer?.registry?.chainId} className="mt-3" />
         <SandboxNotice sandbox={answer?.demo ? 'server' : null} />
       </ResultCard>
     );
@@ -264,6 +266,7 @@ function FileVerdict({
         >
           The file matches the blockchain record of another certificate, not{' '}
           <span className="font-mono text-foreground">{expectedCode}</span>.
+          <TestNetworkNotice chainId={settings.chainId} className="mt-3" />
           <TrustRows
             integrity="The file matches a blockchain record, but not the one for this ID."
             authenticity={authenticityText(classification, evidence)}

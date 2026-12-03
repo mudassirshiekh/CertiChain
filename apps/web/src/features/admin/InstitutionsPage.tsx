@@ -35,6 +35,7 @@ import { formatDate, formatNumber, humanize } from '@/lib/format';
 import type { AdminInstitution, InstitutionStatus } from '@/lib/types';
 import { useUrlState } from '@/lib/useUrlState';
 import { useChangeInstitutionStatus, useInstitutions } from './api';
+import { ApproveDialog, IdentityDialog } from './VerificationDialogs';
 
 type Target = 'APPROVED' | 'SUSPENDED' | 'REJECTED';
 
@@ -81,6 +82,9 @@ export function InstitutionsPage() {
   });
   const change = useChangeInstitutionStatus();
   const [pending, setPending] = useState<{ inst: AdminInstitution; to: Target } | null>(null);
+  const [renaming, setRenaming] = useState<AdminInstitution | null>(null);
+  // Approving a non-demo institution needs verification evidence, so it has its own dialog
+  const approving = pending?.to === 'APPROVED' && !pending.inst.isDemo ? pending.inst : null;
 
   return (
     <>
@@ -172,6 +176,14 @@ export function InstitutionsPage() {
                             </>
                           )}
                         </span>
+                        {!inst.isDemo && inst.administrator && (
+                          <span className="block truncate text-xs text-muted-foreground">
+                            Admin: {inst.administrator.email} ·{' '}
+                            {inst.administrator.emailVerified
+                              ? 'email verified'
+                              : 'email not verified'}
+                          </span>
+                        )}
                         {inst.statusReason && (
                           <span className="block truncate text-xs text-muted-foreground">
                             Reason: {inst.statusReason}
@@ -214,6 +226,12 @@ export function InstitutionsPage() {
                                   </DropdownMenuItem>
                                 </div>
                               ))}
+                              {!inst.isDemo &&
+                                (inst.status === 'APPROVED' || inst.status === 'SUSPENDED') && (
+                                  <DropdownMenuItem onSelect={() => setRenaming(inst)}>
+                                    Change verified identity
+                                  </DropdownMenuItem>
+                                )}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         )}
@@ -233,7 +251,9 @@ export function InstitutionsPage() {
           </>
         )}
       </Panel>
-      {pending && (
+      {approving && <ApproveDialog institution={approving} onClose={() => setPending(null)} />}
+      {renaming && <IdentityDialog institution={renaming} onClose={() => setRenaming(null)} />}
+      {pending && !approving && (
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setPending(null)}

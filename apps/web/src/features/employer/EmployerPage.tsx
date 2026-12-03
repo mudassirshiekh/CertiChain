@@ -21,6 +21,7 @@ import { AnalysisView } from '@/features/analysis/SecurityAnalysis';
 import { LifecycleTimeline } from '@/features/proof/LifecycleTimeline';
 import { ProofExplorer } from '@/features/proof/ProofExplorer';
 import { api, errorMessage } from '@/lib/api';
+import { TestNetworkNotice } from '@/features/verify/TestNetworkNotice';
 import { sha256File } from '@/lib/chain';
 import { formatDateTime } from '@/lib/format';
 import {
@@ -292,6 +293,7 @@ function ResultRow({ r, item }: { r: EmployerResult; item: Item | undefined }) {
           credential.
         </p>
       )}
+      <TestNetworkNotice chainId={r.chain?.chainId} className="mx-3 mb-3 sm:mx-4" />
       {open && (
         <div className="grid gap-4 border-t p-3 sm:p-4">
           <p className="text-sm">{meta.meaning}</p>

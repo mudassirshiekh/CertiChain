@@ -3,6 +3,7 @@ import type {
   UpdateInstitutionInput,
   UpdateInstitutionStatusInput,
   UpdateUserInput,
+  VerifiedIdentityChangeInput,
 } from '@certichain/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -144,6 +145,15 @@ export function useChangeInstitutionStatus() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateInstitutionStatusInput }) =>
       api.patch<Institution>(`/api/admin/institutions/${id}/status`, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: institutionKeys.all }),
+  });
+}
+
+export function useChangeVerifiedIdentity() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: VerifiedIdentityChangeInput }) =>
+      api.patch<Institution>(`/api/admin/institutions/${id}/identity`, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: institutionKeys.all }),
   });
 }

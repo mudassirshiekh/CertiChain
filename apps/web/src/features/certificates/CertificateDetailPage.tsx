@@ -1,3 +1,4 @@
+import { testNetworkName } from '@certichain/shared';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -495,6 +496,7 @@ export function CertificateDetailPage() {
                 institution?.isDemo === false &&
                 institution.status === 'APPROVED' &&
                 institution.onchainSuspended === false,
+              testNetwork: testNetworkName(c.blockchain.chainId),
               verifyUrl: c.verifyUrl,
               recipientName: c.recipientName,
               grade: c.grade,

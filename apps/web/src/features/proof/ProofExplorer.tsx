@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useProof, type ProofSource } from './api';
 import { formatDateTime } from '@/lib/format';
+import { TestNetworkNotice } from '@/features/verify/TestNetworkNotice';
 
 /**
  * Blockchain Proof Explorer. The server re-reads the evidence from the record's own registry and
@@ -152,6 +153,7 @@ export function ProofView({ proof }: { proof: BlockchainProof }) {
           credential.
         </p>
       )}
+      <TestNetworkNotice chainId={r.chainId} />
       <dl className="grid grid-cols-1 gap-4 rounded-lg border bg-card p-4 sm:grid-cols-2">
         <DetailItem label="Registry">{REGISTRY_TYPE[r.type]}</DetailItem>
         <DetailItem label="Network">

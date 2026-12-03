@@ -3,7 +3,13 @@ import {
   type EmployerBatchResponse,
   type EmployerResult,
   type EmployerStatus,
+  testNetworkName,
 } from '@certichain/shared';
+
+const networkLabel = (chainId: number) => {
+  const test = testNetworkName(chainId);
+  return test ? `chain ${chainId} (${test}, test network)` : `chain ${chainId}`;
+};
 
 export { EMPLOYER_MAX_ITEMS };
 
@@ -83,7 +89,7 @@ export function rowOf(r: EmployerResult) {
     institution: r.institution?.name ?? '',
     standing: r.institution ? STANDING_LABEL[r.institution.standing] : '',
     demo: r.analysis?.demo ? 'Yes' : 'No',
-    network: r.chain ? `chain ${r.chain.chainId}` : '',
+    network: r.chain ? networkLabel(r.chain.chainId) : '',
     registry: r.chain?.registryAddress ?? '',
     issueTx: r.chain?.issueTxHash ?? '',
     revokeTx: r.chain?.revokeTxHash ?? '',

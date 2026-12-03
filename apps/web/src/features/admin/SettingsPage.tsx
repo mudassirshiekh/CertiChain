@@ -53,14 +53,19 @@ function InstitutionPanel({
     values: defaults,
   });
   const { errors, isDirty } = form.formState;
+  // The API enforces the same rule: a reviewed identity changes only through the platform admin
+  const locked = !institution.isDemo && institution.status !== 'PENDING';
+  const canEdit = editable && !locked;
 
   return (
     <Panel
       title="Institution"
       description={
-        editable
-          ? 'Your institution name appears on every certificate issued from now on.'
-          : 'Only admins can change these details.'
+        locked
+          ? 'Your name, contact email and website were reviewed and are locked. To change them, contact CertiChain: a platform administrator checks the evidence and applies the change.'
+          : editable
+            ? 'Your institution name appears on every certificate issued from now on.'
+            : 'Only admins can change these details.'
       }
     >
       <form
@@ -78,16 +83,16 @@ function InstitutionPanel({
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" error={errors.name?.message}>
-            <Input disabled={!editable} {...form.register('name')} />
+            <Input disabled={!canEdit} {...form.register('name')} />
           </Field>
           <Field label="Contact email" error={errors.contactEmail?.message}>
-            <Input type="email" disabled={!editable} {...form.register('contactEmail')} />
+            <Input type="email" disabled={!canEdit} {...form.register('contactEmail')} />
           </Field>
           <Field label="Website" optional error={errors.website?.message}>
             <Input
               type="url"
               placeholder="https://"
-              disabled={!editable}
+              disabled={!canEdit}
               {...form.register('website')}
             />
           </Field>
@@ -101,7 +106,7 @@ function InstitutionPanel({
             <HashValue value={institution.onchainIssuerId} label="issuer ID" />
           </DetailItem>
         </dl>
-        {editable && (
+        {canEdit && (
           <>
             <FormError
               message={
